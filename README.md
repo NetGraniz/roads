@@ -38,6 +38,7 @@ Desktop:
 - `M` — mute or unmute procedural audio
 - `C` — switch between chase and near-hood cameras
 - `F3` — toggle diagnostics and chunk bounds in development builds
+- `F4` — toggle the development-only orbit camera; drag to rotate and use the wheel to zoom
 
 On touch devices, the game displays a wide steering surface on the left and large throttle/brake controls on the right, plus **AUTO** and **RESET** buttons. Landscape orientation is recommended but portrait remains usable.
 
@@ -65,7 +66,9 @@ The visible world is a fixed pool of road/terrain chunks indexed by vehicle road
 - `src/ui` — start screen and responsive HUD
 - `src/config` — centralized tuning values
 
-Physics run at a fixed 60 Hz and use a small bicycle-style steering model with longitudinal and lateral velocity, yaw rate, speed-sensitive steering, force-based acceleration and braking, aerodynamic drag, tire grip, and increased off-road resistance. Autopilot produces the same throttle, brake, and steering controls as a player and slows in advance of curvature. Three independent damped cameras are available: chase, close chase, and hood.
+Physics run at a fixed 60 Hz. The car owns its world-space velocity and physical heading; local `-Z` is the only forward direction and local `+X` is right. A dynamic bicycle-style steering model derives yaw rate from wheelbase, real steering angle, and longitudinal speed. World velocity is decomposed into longitudinal and lateral components, with gradual tire grip preserving a small natural slip angle. Engine force, separate braking, rolling resistance, aerodynamic drag, reverse, speed-sensitive steering, and increased off-road resistance are integrated in meters and seconds.
+
+The camera consumes vehicle state only after each physics update and never feeds orientation or direction back into movement. The F4 orbit camera is an explicit development test of that boundary. Autopilot produces the same throttle, brake, and steering interface as keyboard and touch input; it never writes vehicle position or heading. Three damped gameplay cameras remain available: chase, close chase, and hood.
 
 For a constant-pool sanity check in development, press `F3` or run `window.__quietMileDiagnostics()` in DevTools before and after a long drive. The overlay reports FPS, draw calls, triangles, geometries, and textures; resource counts remain unchanged as chunks stream.
 

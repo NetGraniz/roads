@@ -1,16 +1,17 @@
-export interface ControlState { throttle: number; brake: number; steer: number }
+import type { VehicleControls } from '../vehicle/VehicleControls';
 export interface InputActions {
   toggleAutopilot: () => void;
   reset: () => void;
   toggleMute: () => void;
   toggleCamera: () => void;
   toggleDebug: () => void;
+  toggleFreeCamera: () => void;
 }
 
 const blockedKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
 export class InputManager {
-  readonly control: ControlState = { throttle: 0, brake: 0, steer: 0 };
+  readonly control: VehicleControls = { throttle: 0, brake: 0, steering: 0 };
   private readonly keys = new Set<string>();
   private touchSteer = 0;
   private touchThrottle = 0;
@@ -22,13 +23,13 @@ export class InputManager {
     addEventListener('blur', () => this.keys.clear());
   }
 
-  update(dt: number): ControlState {
+  update(dt: number): VehicleControls {
     const keySteer = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0)
       - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
     const targetSteer = Math.abs(this.touchSteer) > 0.01 ? this.touchSteer : keySteer;
     const targetThrottle = Math.max(this.touchThrottle, this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
     const targetBrake = Math.max(this.touchBrake, this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.keys.has('Space') ? 1 : 0);
-    this.control.steer = this.damp(this.control.steer, targetSteer, targetSteer === 0 ? 10 : 7, dt);
+    this.control.steering = targetSteer;
     this.control.throttle = this.damp(this.control.throttle, targetThrottle, 9, dt);
     this.control.brake = this.damp(this.control.brake, targetBrake, 12, dt);
     return this.control;
@@ -48,7 +49,7 @@ export class InputManager {
     this.bindButton(brake, (value) => { this.touchBrake = value; });
   }
 
-  hasManualInput(): boolean { return this.control.throttle > 0.15 || this.control.brake > 0.15 || Math.abs(this.control.steer) > 0.15; }
+  hasManualInput(): boolean { return this.control.throttle > 0.15 || this.control.brake > 0.15 || Math.abs(this.control.steering) > 0.15; }
 
   private damp(current: number, target: number, lambda: number, dt: number): number {
     return current + (target - current) * (1 - Math.exp(-lambda * dt));
@@ -66,6 +67,7 @@ export class InputManager {
       if (event.code === 'KeyM') this.actions.toggleMute();
       if (event.code === 'KeyC') this.actions.toggleCamera();
       if (event.code === 'F3') { event.preventDefault(); this.actions.toggleDebug(); }
+      if (event.code === 'F4') { event.preventDefault(); this.actions.toggleFreeCamera(); }
     }
     this.keys.add(event.code);
   };

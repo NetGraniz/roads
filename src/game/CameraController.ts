@@ -1,5 +1,5 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
-import { CONFIG } from '../config/gameConfig';
+import { CONFIG, VEHICLE_CONFIG } from '../config/gameConfig';
 import type { Vehicle } from '../vehicle/Vehicle';
 import type { RoadGenerator } from '../world/RoadGenerator';
 
@@ -19,16 +19,64 @@ export class CameraController {
   private readonly cameraOffset = new Vector3();
   private followYaw = 0;
   private initialized = false;
+  private freeCamera = false;
+  private orbitYaw = 0;
+  private orbitPitch = 0.28;
+  private orbitDistance = 10;
+  private orbitPointer: number | null = null;
+  private pointerX = 0;
+  private pointerY = 0;
 
   constructor(readonly camera: PerspectiveCamera, private readonly road: RoadGenerator) {}
 
   toggle(vehicle?: Vehicle): void {
+    if (this.freeCamera) return;
     this.mode = (this.mode + 1) % MODES.length;
     if (vehicle) this.snapTo(vehicle);
   }
 
+  toggleFreeCamera(vehicle: Vehicle): void {
+    if (!import.meta.env.DEV) return;
+    this.freeCamera = !this.freeCamera;
+    if (this.freeCamera) {
+      this.orbitYaw = vehicle.heading + Math.PI * 0.5;
+      this.orbitPitch = 0.28;
+    } else {
+      this.snapTo(vehicle);
+    }
+  }
+
+  bindOrbitControls(element: HTMLElement): void {
+    element.addEventListener('pointerdown', (event) => {
+      if (!this.freeCamera) return;
+      this.orbitPointer = event.pointerId;
+      this.pointerX = event.clientX;
+      this.pointerY = event.clientY;
+      element.setPointerCapture(event.pointerId);
+    });
+    element.addEventListener('pointermove', (event) => {
+      if (!this.freeCamera || event.pointerId !== this.orbitPointer) return;
+      this.orbitYaw -= (event.clientX - this.pointerX) * 0.006;
+      this.orbitPitch = MathUtils.clamp(this.orbitPitch + (event.clientY - this.pointerY) * 0.004, -0.08, 1.05);
+      this.pointerX = event.clientX;
+      this.pointerY = event.clientY;
+    });
+    const endOrbit = (event: PointerEvent): void => { if (event.pointerId === this.orbitPointer) this.orbitPointer = null; };
+    element.addEventListener('pointerup', endOrbit);
+    element.addEventListener('pointercancel', endOrbit);
+    element.addEventListener('wheel', (event) => {
+      if (!this.freeCamera) return;
+      event.preventDefault();
+      this.orbitDistance = MathUtils.clamp(this.orbitDistance + event.deltaY * 0.01, 4.5, 22);
+    }, { passive: false });
+  }
+
   update(dt: number, vehicle: Vehicle): void {
-    this.updateFollowYaw(dt, vehicle.yaw);
+    if (this.freeCamera) {
+      this.updateFreeCamera(dt, vehicle);
+      return;
+    }
+    this.updateFollowYaw(dt, vehicle.heading);
     this.calculateTargets(vehicle);
     const distance = this.camera.position.distanceTo(vehicle.position);
     if (!this.initialized || distance > CONFIG.camera.teleportThreshold) {
@@ -45,7 +93,7 @@ export class CameraController {
     const floor = this.road.terrainHeight(this.camera.position.x, this.camera.position.z) + CONFIG.camera.terrainClearance;
     if (this.camera.position.y < floor) this.camera.position.y += (floor - this.camera.position.y) * (1 - Math.exp(-12 * dt));
     this.camera.lookAt(this.lookTarget);
-    const speedRatio = Math.min(1, Math.abs(vehicle.speed) / CONFIG.vehicle.maxForwardSpeed);
+    const speedRatio = Math.min(1, Math.abs(vehicle.speed) / VEHICLE_CONFIG.maxForwardSpeed);
     const targetFov = CONFIG.camera.baseFov + CONFIG.camera.speedFovBonus * speedRatio;
     this.camera.fov = MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-3.5 * dt));
     this.camera.updateProjectionMatrix();
@@ -53,7 +101,7 @@ export class CameraController {
   }
 
   snapTo(vehicle: Vehicle): void {
-    this.followYaw = vehicle.yaw;
+    this.followYaw = vehicle.heading;
     this.calculateTargets(vehicle);
     this.camera.position.copy(this.desiredPosition);
     this.lookTarget.copy(this.desiredLook);
@@ -70,16 +118,32 @@ export class CameraController {
 
   getLookTarget(): Vector3 { return this.lookTarget; }
 
+  isFreeCameraEnabled(): boolean { return this.freeCamera; }
+
   private calculateTargets(vehicle: Vehicle): void {
     const mode = MODES[this.mode];
-    this.forward.set(Math.sin(this.followYaw), 0, -Math.cos(this.followYaw));
-    vehicle.getForward(this.vehicleForward);
+    this.forward.set(-Math.sin(this.followYaw), 0, -Math.cos(this.followYaw));
+    vehicle.getForwardVector(this.vehicleForward);
     this.desiredPosition.copy(vehicle.position)
       .addScaledVector(this.forward, -mode.distance)
       .setY(vehicle.position.y + mode.height);
     this.desiredLook.copy(vehicle.position)
       .addScaledVector(this.vehicleForward, mode.lookAhead)
       .setY(vehicle.position.y + mode.lookHeight);
+  }
+
+  private updateFreeCamera(dt: number, vehicle: Vehicle): void {
+    const horizontal = Math.cos(this.orbitPitch) * this.orbitDistance;
+    this.desiredPosition.set(
+      vehicle.position.x + Math.sin(this.orbitYaw) * horizontal,
+      vehicle.position.y + 1.4 + Math.sin(this.orbitPitch) * this.orbitDistance,
+      vehicle.position.z + Math.cos(this.orbitYaw) * horizontal
+    );
+    this.desiredLook.copy(vehicle.position).setY(vehicle.position.y + 0.65);
+    const alpha = 1 - Math.exp(-8 * dt);
+    this.camera.position.lerp(this.desiredPosition, alpha);
+    this.lookTarget.lerp(this.desiredLook, alpha);
+    this.camera.lookAt(this.lookTarget);
   }
 
   private updateFollowYaw(dt: number, vehicleYaw: number): void {
@@ -105,7 +169,7 @@ export class CameraController {
       this.cameraOffset.x *= scale;
       this.cameraOffset.z *= scale;
     }
-    vehicle.getForward(this.vehicleForward);
+    vehicle.getForwardVector(this.vehicleForward);
     if (this.cameraOffset.dot(this.vehicleForward) > -mode.distance * 0.35) {
       this.camera.position.x = vehicle.position.x - this.forward.x * mode.distance;
       this.camera.position.z = vehicle.position.z - this.forward.z * mode.distance;

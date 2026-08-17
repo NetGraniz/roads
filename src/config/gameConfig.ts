@@ -6,15 +6,6 @@ export const CONFIG = {
     floatingOriginThreshold: 1800, treeDensity: 84, rockDensity: 18,
     grassDensity: 240, fernDensity: 56, bushDensity: 40, flowerDensity: 42, forestWallDensity: 42
   },
-  vehicle: {
-    mass: 1180, wheelBase: 2.65, trackWidth: 1.78, wheelRadius: 0.38, groundOffset: 0.62,
-    maxForwardSpeed: 40, maxReverseSpeed: 6, engineForce: 7200, reverseForce: 3900,
-    brakeForce: 12800, dragCoefficient: 0.58, rollingResistance: 255,
-    grassResistance: 1280, asphaltGrip: 7.8, grassGrip: 3.2,
-    maxRoadYawRate: 0.72, maxGrassYawRate: 0.42,
-    terrainRecoveryStart: 58, terrainHardLimit: 78
-  },
-  steering: { maxLowSpeedAngle: 0.58, maxHighSpeedAngle: 0.19, response: 7.5, yawResponse: 8.5 },
   camera: {
     baseFov: 61, speedFovBonus: 5, positionDamping: 10, lookDamping: 9,
     yawDamping: 8, maxYawLag: 0.16,
@@ -23,6 +14,62 @@ export const CONFIG = {
   autopilot: { cruiseSpeed: 29, minimumCornerSpeed: 13 },
   physics: { fixedDt: 1 / 60, maxFrameDelta: 0.1 }
 } as const;
+
+export interface VehicleConfig {
+  mass: number;
+  wheelBase: number;
+  frontAxleDistance: number;
+  rearAxleDistance: number;
+  trackWidth: number;
+  wheelRadius: number;
+  groundOffset: number;
+  maxEngineForce: number;
+  maxBrakeForce: number;
+  rollingResistance: number;
+  grassRollingResistance: number;
+  aerodynamicDrag: number;
+  maxForwardSpeed: number;
+  maxReverseSpeed: number;
+  maxSteeringAngleLowSpeed: number;
+  maxSteeringAngleHighSpeed: number;
+  steeringResponse: number;
+  steeringReturnResponse: number;
+  yawResponse: number;
+  maxRoadYawRate: number;
+  maxGrassYawRate: number;
+  lateralGripAsphalt: number;
+  lateralGripGrass: number;
+  terrainRecoveryStart: number;
+  terrainHardLimit: number;
+}
+
+export const VEHICLE_CONFIG: VehicleConfig = {
+  mass: 1420,
+  wheelBase: 2.68,
+  frontAxleDistance: 1.34,
+  rearAxleDistance: 1.34,
+  trackWidth: 1.78,
+  wheelRadius: 0.35,
+  groundOffset: 0.62,
+  maxEngineForce: 8200,
+  maxBrakeForce: 13200,
+  rollingResistance: 270,
+  grassRollingResistance: 2200,
+  aerodynamicDrag: 0.62,
+  maxForwardSpeed: 45,
+  maxReverseSpeed: 7,
+  maxSteeringAngleLowSpeed: 0.57,
+  maxSteeringAngleHighSpeed: 0.14,
+  steeringResponse: 6.8,
+  steeringReturnResponse: 9.5,
+  yawResponse: 7.2,
+  maxRoadYawRate: 0.78,
+  maxGrassYawRate: 0.48,
+  lateralGripAsphalt: 6.4,
+  lateralGripGrass: 2.35,
+  terrainRecoveryStart: 58,
+  terrainHardLimit: 78
+};
 
 export const IS_COARSE_POINTER = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 

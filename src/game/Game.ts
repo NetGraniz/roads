@@ -3,10 +3,12 @@ import {
 } from 'three';
 import { AudioEngine } from '../audio/AudioEngine';
 import { CONFIG, GRAPHICS_PROFILES, IS_COARSE_POINTER, detectGraphicsQuality, type GraphicsQuality } from '../config/gameConfig';
-import { InputManager, type ControlState } from '../input/InputManager';
+import { InputManager } from '../input/InputManager';
 import { UI } from '../ui/UI';
 import { AutopilotController } from '../vehicle/AutopilotController';
 import { Vehicle } from '../vehicle/Vehicle';
+import type { VehicleControls } from '../vehicle/VehicleControls';
+import { runVehiclePhysicsProbe } from '../vehicle/VehiclePhysicsProbe';
 import { InfiniteWorld } from '../world/InfiniteWorld';
 import { Atmosphere } from '../world/Atmosphere';
 import { updateWind } from '../world/WorldMaterials';
@@ -25,7 +27,7 @@ export class Game {
   private readonly audio = new AudioEngine();
   private readonly ui: UI;
   private readonly input: InputManager;
-  private readonly autopilotControl: ControlState = { throttle: 0, brake: 0, steer: 0 };
+  private readonly autopilotControl: VehicleControls = { throttle: 0, brake: 0, steering: 0 };
   private started = false;
   private debugEnabled = false;
   private lastTime = performance.now();
@@ -41,7 +43,8 @@ export class Game {
     });
     this.input = new InputManager({
       toggleAutopilot: () => this.toggleAuto(), reset: () => this.reset(), toggleMute: () => this.toggleMute(),
-      toggleCamera: () => this.cameraController.toggle(this.vehicle), toggleDebug: () => this.toggleDebug()
+      toggleCamera: () => this.cameraController.toggle(this.vehicle), toggleDebug: () => this.toggleDebug(),
+      toggleFreeCamera: () => this.cameraController.toggleFreeCamera(this.vehicle)
     });
     this.input.bindTouch(this.ui.steering, this.ui.throttle, this.ui.brake);
     this.setupScene();
@@ -49,6 +52,7 @@ export class Game {
     const host = document.getElementById('canvas-host');
     if (!host) throw new Error('Canvas host missing');
     host.appendChild(this.renderer.domElement);
+    this.cameraController.bindOrbitControls(this.renderer.domElement);
     this.world.update(this.vehicle.roadDistance, true);
     this.cameraController.snapTo(this.vehicle);
     const diagnostics = this.world.getDebugStats();
@@ -59,6 +63,9 @@ export class Game {
       this.world.update(this.vehicle.roadDistance, true);
       this.renderer.domElement.dataset.streamingProbe = passed ? 'passed' : 'failed';
       this.renderer.domElement.dataset.frameRateProbe = this.runFrameRateProbe() ? 'passed' : 'failed';
+      const physicsResults = runVehiclePhysicsProbe();
+      this.renderer.domElement.dataset.physicsProbe = Object.values(physicsResults).every(Boolean) ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.physicsResults = JSON.stringify(physicsResults);
     }
     addEventListener('resize', this.onResize);
     this.onResize();
@@ -165,21 +172,28 @@ export class Game {
     this.renderer.domElement.dataset.activeRange = `${stats.activeStart}:${stats.activeEnd}`;
     this.renderer.domElement.dataset.lateral = this.vehicle.lateralDistance.toFixed(2);
     this.renderer.domElement.dataset.cameraDistance = cameraDistance.toFixed(2);
+    this.renderer.domElement.dataset.positionX = this.vehicle.position.x.toFixed(3);
+    this.renderer.domElement.dataset.positionZ = this.vehicle.position.z.toFixed(3);
+    this.renderer.domElement.dataset.heading = this.vehicle.heading.toFixed(5);
+    this.renderer.domElement.dataset.steeringAngle = this.vehicle.steeringAngle.toFixed(5);
+    this.renderer.domElement.dataset.speed = this.vehicle.speed.toFixed(3);
     if (!import.meta.env.DEV || !this.debugEnabled) return;
     this.ui.updateDebug([
       `FPS ${this.smoothedFps.toFixed(0)}  SPEED ${(this.vehicle.speed * 3.6).toFixed(1)} km/h`,
       `POS ${this.vehicle.position.x.toFixed(1)}, ${this.vehicle.position.y.toFixed(1)}, ${this.vehicle.position.z.toFixed(1)}`,
       `ROAD ${this.vehicle.roadDistance.toFixed(1)}  CHUNK ${this.vehicle.currentChunkIndex}`,
-      `LATERAL ${this.vehicle.lateralDistance.toFixed(2)}  YAW RATE ${this.vehicle.yawRate.toFixed(3)}`,
+      `LATERAL ${this.vehicle.lateralDistance.toFixed(2)}  HEADING ${this.vehicle.heading.toFixed(3)}`,
+      `STEER ${(this.vehicle.steeringAngle * 180 / Math.PI).toFixed(1)}°  YAW RATE ${this.vehicle.yawRate.toFixed(3)}`,
       `ACTIVE ${stats.activeStart}..${stats.activeEnd} (${stats.chunks})`,
       `CAM ${this.camera.position.x.toFixed(1)}, ${this.camera.position.y.toFixed(1)}, ${this.camera.position.z.toFixed(1)}  D ${cameraDistance.toFixed(1)}`,
+      `FREE CAMERA ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)`,
       `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`,
       `GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}  QUALITY ${this.quality.toUpperCase()}`
     ].join('\n'));
   }
 
-  private copyControl(target: ControlState, source: ControlState): void {
-    target.throttle = source.throttle; target.brake = source.brake; target.steer = source.steer;
+  private copyControl(target: VehicleControls, source: VehicleControls): void {
+    target.throttle = source.throttle; target.brake = source.brake; target.steering = source.steering;
   }
   private runFrameRateProbe(): boolean {
     const countSteps = (frameRate: number): number => {

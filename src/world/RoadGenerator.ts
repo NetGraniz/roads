@@ -21,7 +21,7 @@ export class RoadGenerator {
   private readonly phases: number[];
   private originOffsetZ = 0;
 
-  constructor(readonly seed = CONFIG.seed) {
+  constructor(readonly seed: number = CONFIG.seed) {
     this.phases = [0, 1, 2, 3, 4].map((i) => hash01(seed, i) * Math.PI * 2);
   }
 
@@ -41,7 +41,8 @@ export class RoadGenerator {
     target.tangent.set(dx, slope, -1).normalize();
     target.right.set(1, 0, dx).normalize();
     target.normal.crossVectors(target.right, target.tangent).normalize();
-    target.heading = Math.atan2(dx, 1);
+    // Y is up, local -Z is forward. Positive Y rotation points -Z toward -X.
+    target.heading = -Math.atan2(dx, 1);
     target.curvature = this.ddx(distance) / Math.pow(1 + dx * dx, 1.5);
     return target;
   }
