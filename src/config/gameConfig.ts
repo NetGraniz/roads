@@ -15,7 +15,15 @@ export const CONFIG = {
     orbitMinDistance: 4.5, orbitMaxDistance: 12,
     orbitAutoCenterDelay: 2.2, orbitAutoCenterDamping: 1.35
   },
-  autopilot: { cruiseSpeed: 29, minimumCornerSpeed: 13 },
+  cruise: { minimumKph: 5, maximumKph: 300, stepKph: 5, defaultKph: 90 },
+  transmission: {
+    gearCount: 6,
+    upshiftKph: [42, 76, 116, 166, 226],
+    downshiftKph: [0, 29, 59, 94, 137, 190],
+    torqueMultipliers: [1.32, 1.19, 1.08, 1, 0.96, 0.93],
+    shiftDuration: 0.24
+  },
+  autopilot: { cruiseSpeed: 25, minimumCornerSpeed: 13 },
   physics: { fixedDt: 1 / 60, maxFrameDelta: 0.1 }
 } as const;
 
@@ -49,21 +57,21 @@ export interface VehicleConfig {
 
 export const VEHICLE_CONFIG: VehicleConfig = {
   mass: 1420,
-  wheelBase: 2.68,
-  frontAxleDistance: 1.34,
-  rearAxleDistance: 1.34,
-  trackWidth: 1.78,
+  wheelBase: 3.42,
+  frontAxleDistance: 1.47,
+  rearAxleDistance: 1.95,
+  trackWidth: 1.88,
   wheelRadius: 0.35,
   groundOffset: 0.62,
   maxEngineForce: 8200,
   maxBrakeForce: 13200,
   rollingResistance: 270,
-  grassRollingResistance: 2200,
-  aerodynamicDrag: 0.62,
-  maxForwardSpeed: 45,
+  grassRollingResistance: 2700,
+  aerodynamicDrag: 0.42,
+  maxForwardSpeed: 300 / 3.6,
   maxReverseSpeed: 7,
   maxSteeringAngleLowSpeed: 0.57,
-  maxSteeringAngleHighSpeed: 0.14,
+  maxSteeringAngleHighSpeed: 0.025,
   steeringResponse: 6.8,
   steeringReturnResponse: 9.5,
   yawResponse: 7.2,

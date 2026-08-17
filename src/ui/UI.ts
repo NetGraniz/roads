@@ -1,4 +1,5 @@
-import { IS_COARSE_POINTER, type GraphicsQuality } from '../config/gameConfig';
+import { CONFIG, IS_COARSE_POINTER, type GraphicsQuality } from '../config/gameConfig';
+import type { CruiseState } from '../vehicle/CruiseController';
 
 export interface UIActions {
   start: () => void | Promise<void>;
@@ -7,6 +8,9 @@ export interface UIActions {
   toggleMute: () => void;
   toggleCamera: () => void;
   setQuality: (quality: GraphicsQuality) => void;
+  toggleCruise: () => void;
+  adjustCruise: (deltaKph: number) => void;
+  setCruiseTarget: (targetKph: number) => void;
 }
 
 export class UI {
@@ -14,20 +18,35 @@ export class UI {
   readonly throttle: HTMLElement;
   readonly brake: HTMLElement;
   private readonly speed: HTMLElement;
+  private readonly gearValue: HTMLElement;
+  private readonly rpmFill: HTMLElement;
   private readonly autoStatus: HTMLElement;
   private readonly soundButton: HTMLButtonElement;
   private readonly startScreen: HTMLElement;
   private readonly orientationHint: HTMLElement;
   private readonly debugPanel: HTMLElement;
   private readonly qualitySelect: HTMLSelectElement;
+  private readonly cruisePanel: HTMLElement;
+  private readonly cruiseToggle: HTMLButtonElement;
+  private readonly cruiseTarget: HTMLElement;
+  private readonly cruiseMode: HTMLElement;
+  private readonly cruiseRange: HTMLInputElement;
 
   constructor(root: HTMLElement, actions: UIActions) {
     root.innerHTML = `
       <div class="game-shell">
         <div class="canvas-host" id="canvas-host"></div>
         <div class="hud">
-          <div class="speed"><strong id="speed">0</strong><span>КМ/Ч</span></div>
+          <div class="speed"><strong id="speed">0</strong><span>КМ/Ч</span><div class="gear-indicator"><small>GEAR</small><b id="gear-value">1</b><em>/6</em><i><u id="rpm-fill"></u></i></div></div>
           <div class="status" id="auto-status"><i></i>AUTO OFF</div>
+          <div class="cruise-panel" id="cruise-panel">
+            <button class="cruise-toggle" id="cruise-toggle" aria-label="Включить круиз-контроль" aria-pressed="true"><i></i><span>CRUISE</span></button>
+            <button class="cruise-step" id="cruise-minus" aria-label="Уменьшить скорость круиза на 5 километров в час">−</button>
+            <div class="cruise-readout"><small>SET SPEED</small><strong id="cruise-target">${CONFIG.cruise.defaultKph}</strong><em>КМ/Ч</em></div>
+            <button class="cruise-step" id="cruise-plus" aria-label="Увеличить скорость круиза на 5 километров в час">+</button>
+            <input id="cruise-range" class="cruise-range" type="range" min="${CONFIG.cruise.minimumKph}" max="${CONFIG.cruise.maximumKph}" step="${CONFIG.cruise.stepKph}" value="${CONFIG.cruise.defaultKph}" aria-label="Заданная скорость круиз-контроля">
+            <div class="cruise-mode" id="cruise-mode">CRUISE</div>
+          </div>
           <div class="top-actions">
             <button id="camera" aria-label="Сменить камеру">КАМЕРА</button>
             <button id="sound" aria-label="Включить или выключить звук">ЗВУК ON</button>
@@ -49,18 +68,24 @@ export class UI {
             <h1>Quiet Mile</h1>
             <p>Дорога без финиша. Езжайте в своём ритме или доверьте путь автопилоту.</p>
             <div class="controls-copy">${IS_COARSE_POINTER
-              ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа</span>'
-              : '<b>WASD / стрелки — управление</b><span>Мышь — обзор · колесо — дистанция · P — автопилот · C — камера</span>'}</div>
+              ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа · круиз 5–300 км/ч на панели</span>'
+              : '<b>WASD / стрелки — управление</b><span>Газ временно ускоряет круиз · тормоз отключает его · P — автопилот</span>'}</div>
             <button id="start" class="start-button">START DRIVE <span>→</span></button>
             <small>Звук создаётся в браузере. Игра не отправляет данные.</small>
           </div>
         </div>
       </div>`;
     this.steering = this.required('steering'); this.throttle = this.required('throttle'); this.brake = this.required('brake');
-    this.speed = this.required('speed'); this.autoStatus = this.required('auto-status'); this.soundButton = this.required('sound') as HTMLButtonElement;
+    this.speed = this.required('speed'); this.gearValue = this.required('gear-value'); this.rpmFill = this.required('rpm-fill');
+    this.autoStatus = this.required('auto-status'); this.soundButton = this.required('sound') as HTMLButtonElement;
     this.startScreen = this.required('start-screen'); this.orientationHint = this.required('orientation-hint');
     this.debugPanel = this.required('debug-panel');
     this.qualitySelect = this.required('quality') as HTMLSelectElement;
+    this.cruisePanel = this.required('cruise-panel');
+    this.cruiseToggle = this.required('cruise-toggle') as HTMLButtonElement;
+    this.cruiseTarget = this.required('cruise-target');
+    this.cruiseMode = this.required('cruise-mode');
+    this.cruiseRange = this.required('cruise-range') as HTMLInputElement;
     this.required('start').addEventListener('click', async () => { await actions.start(); this.startScreen.classList.add('hidden'); });
     this.required('auto-touch').addEventListener('click', actions.toggleAuto);
     this.required('reset-touch').addEventListener('click', actions.reset);
@@ -68,18 +93,50 @@ export class UI {
     this.soundButton.addEventListener('click', actions.toggleMute);
     this.required('camera').addEventListener('click', actions.toggleCamera);
     this.qualitySelect.addEventListener('change', () => actions.setQuality(this.qualitySelect.value as GraphicsQuality));
+    this.cruiseToggle.addEventListener('click', actions.toggleCruise);
+    this.bindRepeatButton(this.required('cruise-minus'), () => actions.adjustCruise(-CONFIG.cruise.stepKph));
+    this.bindRepeatButton(this.required('cruise-plus'), () => actions.adjustCruise(CONFIG.cruise.stepKph));
+    this.cruiseRange.addEventListener('input', () => actions.setCruiseTarget(Number(this.cruiseRange.value)));
     this.onResize(); addEventListener('resize', this.onResize);
   }
 
-  update(speedMps: number, auto: boolean): void {
+  update(speedMps: number, auto: boolean, cruise: CruiseState, gear: number, rpm: number): void {
     this.speed.textContent = Math.round(Math.abs(speedMps) * 3.6).toString();
+    this.gearValue.textContent = gear.toString();
+    this.rpmFill.style.transform = `scaleX(${Math.max(0, Math.min(1, (rpm - 900) / 5600))})`;
     this.autoStatus.classList.toggle('active', auto);
     this.autoStatus.innerHTML = `<i></i>AUTO ${auto ? 'ON' : 'OFF'}`;
+    const active = auto || cruise.enabled;
+    const mode = auto ? (cruise.accelerating ? 'BOOST' : 'AUTO') : cruise.enabled ? (cruise.accelerating ? 'BOOST' : 'CRUISE') : 'READY';
+    this.cruisePanel.classList.toggle('active', active);
+    this.cruisePanel.classList.toggle('auto', auto);
+    this.cruisePanel.classList.toggle('boost', cruise.accelerating);
+    this.cruiseToggle.setAttribute('aria-pressed', cruise.enabled.toString());
+    this.cruiseTarget.textContent = cruise.targetKph.toString();
+    this.cruiseMode.textContent = mode;
+    this.cruiseRange.value = cruise.targetKph.toString();
+    const progress = (cruise.targetKph - CONFIG.cruise.minimumKph) / (CONFIG.cruise.maximumKph - CONFIG.cruise.minimumKph) * 100;
+    this.cruisePanel.style.setProperty('--cruise-progress', `${progress}%`);
   }
   setMuted(muted: boolean): void { this.soundButton.textContent = muted ? 'ЗВУК OFF' : 'ЗВУК ON'; }
   setQuality(quality: GraphicsQuality): void { this.qualitySelect.value = quality; }
   setDebug(enabled: boolean): void { this.debugPanel.classList.toggle('visible', enabled); }
   updateDebug(text: string): void { this.debugPanel.textContent = text; }
+  private bindRepeatButton(element: HTMLElement, action: () => void): void {
+    let delayTimer = 0;
+    let repeatTimer = 0;
+    element.addEventListener('click', action);
+    element.addEventListener('pointerdown', () => {
+      delayTimer = window.setTimeout(() => {
+        action();
+        repeatTimer = window.setInterval(action, 110);
+      }, 430);
+    });
+    const stop = (): void => { clearTimeout(delayTimer); clearInterval(repeatTimer); };
+    element.addEventListener('pointerup', stop);
+    element.addEventListener('pointercancel', stop);
+    element.addEventListener('lostpointercapture', stop);
+  }
   private required(id: string): HTMLElement { const el = document.getElementById(id); if (!el) throw new Error(`Missing UI #${id}`); return el; }
   private onResize = (): void => { this.orientationHint.classList.toggle('visible', IS_COARSE_POINTER && innerHeight > innerWidth); };
 }

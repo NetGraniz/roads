@@ -37,14 +37,21 @@ Desktop:
 - `R` — return to the nearest road point
 - `M` — mute or unmute procedural audio
 - `C` — switch between chase and near-hood cameras
+- `V` — toggle cruise control
+- `+` / `-` — change the cruise target in 5 km/h steps
 - hold the left mouse button and drag — orbit around the car
 - mouse wheel — adjust chase distance
 - `F3` — toggle diagnostics and chunk bounds in development builds
 - `F4` — cycle development inspection views at 90° and 180°
+- `F6` — toggle the vehicle topology wireframe in development builds
 
 On touch devices, the game displays a wide steering surface on the left and large throttle/brake controls on the right, plus **AUTO** and **RESET** buttons. Landscape orientation is recommended but portrait remains usable.
 
-Manual throttle, braking, or steering automatically disengages autopilot. This makes taking control immediate and predictable.
+Steering takes over from autopilot immediately, while braking disengages both autopilot and cruise control. The accelerator remains available as a temporary speed override.
+
+The instrument-style cruise panel sets a shared target from 5 to 300 km/h for both manual driving and autopilot. In manual mode cruise controls the pedals while the player steers. Holding the accelerator temporarily overrides the target for a smooth boost; releasing it returns to the selected speed. Braking disengages both cruise control and autopilot. Steering takes over from autopilot without dropping the active cruise target.
+
+An automatic six-speed transmission gives each speed range its own drive ratio and uses hysteresis for stable shifts. The HUD reports the current gear and engine RPM. Upshifts under load briefly interrupt torque, move the body on its mounts, drop the synthesized engine pitch, and may trigger code-generated exhaust flames and a short Web Audio backfire pop.
 
 ## Graphics
 
@@ -76,7 +83,9 @@ Physics run at a fixed 60 Hz. The car owns its world-space velocity and physical
 
 The camera consumes vehicle state only after each physics update and never feeds orientation or direction back into movement. Mouse/touch orbit is stored as an angle relative to vehicle heading; it supports a full horizontal turn, constrained pitch, 4.5–12 m zoom, terrain clearance, and delayed frame-rate-independent auto-centering while driving. Autopilot produces the same throttle, brake, and steering interface as keyboard and touch input; it never writes vehicle position or heading. Three damped gameplay cameras remain available: chase, close chase, and hood.
 
-The code-generated coupe uses shaped loft geometry rather than a box body. It includes a long hood, distinct fascias, an original grille, four round headlights, separate glass, a basic visible interior, wheel-arch cavities, detailed tyres, rims, spokes, brake discs, calipers, and dual exhausts. No downloaded model, marque, badge, or trademark element is used.
+The code-generated coupe uses a continuous 96-section `BufferGeometry` body shell rather than a box body. Cubic interpolation shapes the long crowned hood, shoulder line, flared fenders, short rear deck, and low curved roof. Real mesh openings and separate lips form the wheel arches. The model also includes recessed fascias, four layered round headlights, curved glass, bucket seats and a rear bench, a detailed steering wheel and dashboard, rounded lathed tyres, five-spoke wheels, rotating brake discs, stationary calipers, underbody components, hollow dual exhausts, and procedural PMREM reflections. No downloaded model, marque, badge, or trademark element is used.
+
+Development acceptance modes are built in: press `F6` to inspect topology, or open `?vehicleSilhouette=1` to assign a single black material and evaluate the outline independently of paint and trim.
 
 For a constant-pool sanity check in development, press `F3` or run `window.__quietMileDiagnostics()` in DevTools before and after a long drive. The overlay reports FPS, draw calls, triangles, geometries, and textures; resource counts remain unchanged as chunks stream.
 

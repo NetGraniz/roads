@@ -1,91 +1,175 @@
 import {
-  BoxGeometry, BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute,
-  Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, TorusGeometry, Vector3
+  AdditiveBlending, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CircleGeometry, ConeGeometry,
+  CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, LatheGeometry, Material, MathUtils, Mesh,
+  MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, SphereGeometry, TorusGeometry,
+  TubeGeometry, Vector2, Vector3
 } from 'three';
 import { VEHICLE_CONFIG } from '../config/gameConfig';
 
-interface BodySection {
-  z: number;
-  width: number;
-  bottom: number;
-  shoulder: number;
-  topWidth: number;
-  top: number;
-}
+type Key = readonly [position: number, value: number];
+type SurfaceSampler = (u: number, v: number, target: Vector3) => Vector3;
 
-const bodyMaterial = new MeshPhysicalMaterial({
-  color: 0x9b2f20, metalness: 0.58, roughness: 0.24,
-  clearcoat: 0.95, clearcoatRoughness: 0.11
+const BODY_FRONT = -2.52;
+const BODY_REAR = 2.52;
+const FRONT_AXLE_Z = -1.4;
+const REAR_AXLE_Z = 1.42;
+const WHEEL_Y = -0.2;
+const ARCH_RADIUS = 0.49;
+const PROFILE_SUBDIVISIONS = 3;
+
+const paintMaterial = new MeshPhysicalMaterial({
+  color: 0x8e1f17, metalness: 0.58, roughness: 0.22,
+  clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.35
 });
-const bodyDarkMaterial = new MeshPhysicalMaterial({
-  color: 0x35140f, metalness: 0.48, roughness: 0.3, clearcoat: 0.78, clearcoatRoughness: 0.14
+const darkPaintMaterial = new MeshPhysicalMaterial({
+  color: 0x29100d, metalness: 0.48, roughness: 0.28,
+  clearcoat: 0.82, clearcoatRoughness: 0.14, envMapIntensity: 1.05
 });
-const chromeMaterial = new MeshStandardMaterial({ color: 0xc8ccca, metalness: 0.88, roughness: 0.2 });
-const blackTrimMaterial = new MeshStandardMaterial({ color: 0x111414, metalness: 0.22, roughness: 0.58 });
-const grilleMaterial = new MeshStandardMaterial({ color: 0x090b0b, metalness: 0.35, roughness: 0.48 });
-const rubberMaterial = new MeshStandardMaterial({ color: 0x0b0d0d, metalness: 0, roughness: 0.96 });
-const rimMaterial = new MeshStandardMaterial({ color: 0x9da19f, metalness: 0.82, roughness: 0.24 });
-const brakeMaterial = new MeshStandardMaterial({ color: 0x5e6260, metalness: 0.72, roughness: 0.42 });
-const caliperMaterial = new MeshStandardMaterial({ color: 0x9b3825, metalness: 0.2, roughness: 0.55 });
-const interiorMaterial = new MeshStandardMaterial({ color: 0x171413, roughness: 0.86 });
-const interiorAccentMaterial = new MeshStandardMaterial({ color: 0x44352e, roughness: 0.72 });
+const chromeMaterial = new MeshStandardMaterial({ color: 0xb9c0c1, metalness: 0.9, roughness: 0.2, envMapIntensity: 1.5 });
+const darkChromeMaterial = new MeshStandardMaterial({ color: 0x34393a, metalness: 0.78, roughness: 0.26, envMapIntensity: 1.1 });
+const trimMaterial = new MeshStandardMaterial({ color: 0x101313, metalness: 0.18, roughness: 0.62 });
+const grilleMaterial = new MeshStandardMaterial({ color: 0x080a0a, metalness: 0.3, roughness: 0.48, side: DoubleSide });
+const rubberMaterial = new MeshStandardMaterial({ color: 0x0a0b0b, metalness: 0, roughness: 0.92 });
+const treadMaterial = new MeshStandardMaterial({ color: 0x151717, metalness: 0, roughness: 0.98 });
+const rimMaterial = new MeshStandardMaterial({ color: 0xaab0af, metalness: 0.86, roughness: 0.2, envMapIntensity: 1.4 });
+const brakeMaterial = new MeshStandardMaterial({ color: 0x555b5b, metalness: 0.72, roughness: 0.38 });
+const caliperMaterial = new MeshStandardMaterial({ color: 0x8d291c, metalness: 0.2, roughness: 0.5 });
+const interiorMaterial = new MeshStandardMaterial({ color: 0x171514, roughness: 0.8 });
+const upholsteryMaterial = new MeshStandardMaterial({ color: 0x352d29, roughness: 0.72 });
+const gaugeMaterial = new MeshStandardMaterial({ color: 0x060707, metalness: 0.12, roughness: 0.35 });
 const glassMaterial = new MeshPhysicalMaterial({
-  color: 0x182b32, roughness: 0.16, metalness: 0.05, transparent: true,
-  opacity: 0.72, transmission: 0.12, thickness: 0.08, side: DoubleSide, depthWrite: false
+  color: 0x20383d, metalness: 0, roughness: 0.1, transmission: 0.18,
+  transparent: true, opacity: 0.62, clearcoat: 0.8, clearcoatRoughness: 0.08,
+  depthWrite: false, side: DoubleSide, envMapIntensity: 1.15
 });
-const headlightMaterial = new MeshPhysicalMaterial({
-  color: 0xe9e1c8, roughness: 0.18, metalness: 0.05, clearcoat: 0.8,
-  emissive: 0x5b522d, emissiveIntensity: 0.34
+const headlightLensMaterial = new MeshPhysicalMaterial({
+  color: 0xe9e4cf, metalness: 0, roughness: 0.1, clearcoat: 1,
+  emissive: 0x6c6546, emissiveIntensity: 0.3, side: DoubleSide
 });
-const tailMaterial = new MeshStandardMaterial({
-  color: 0x861b17, emissive: 0x5b0b09, emissiveIntensity: 0.86, roughness: 0.38
+const tailLensMaterial = new MeshPhysicalMaterial({
+  color: 0xa91e18, metalness: 0.05, roughness: 0.22, clearcoat: 0.9,
+  emissive: 0x66100c, emissiveIntensity: 0.68, side: DoubleSide
 });
-const reverseMaterial = new MeshStandardMaterial({
-  color: 0xd8d4c4, emissive: 0x47443a, emissiveIntensity: 0.25, roughness: 0.35
-});
-const amberMaterial = new MeshStandardMaterial({
-  color: 0xd07922, emissive: 0x62300a, emissiveIntensity: 0.5, roughness: 0.42
+const amberMaterial = new MeshPhysicalMaterial({
+  color: 0xcf771d, roughness: 0.25, clearcoat: 0.8,
+  emissive: 0x5c2706, emissiveIntensity: 0.42, side: DoubleSide
 });
 const contactShadowMaterial = new MeshBasicMaterial({
-  color: 0x050808, transparent: true, opacity: 0.27, depthWrite: false, side: DoubleSide
+  color: 0x040606, transparent: true, opacity: 0.25, depthWrite: false, side: DoubleSide
 });
+const flameOuterMaterial = new MeshBasicMaterial({
+  color: 0xff6817, transparent: true, opacity: 0.88, depthWrite: false, blending: AdditiveBlending
+});
+const flameCoreMaterial = new MeshBasicMaterial({
+  color: 0xffe4a8, transparent: true, opacity: 0.95, depthWrite: false, blending: AdditiveBlending
+});
+const silhouetteMaterial = new MeshBasicMaterial({ color: 0x000000, side: DoubleSide });
 
-function loftGeometry(sections: readonly BodySection[]): BufferGeometry {
-  const profileCount = 8;
-  const positions: number[] = [];
-  for (const section of sections) {
-    const lowerWidth = section.width * 0.9;
-    const points = [
-      [-lowerWidth, section.bottom],
-      [-section.width, section.bottom + 0.13],
-      [-section.width, section.shoulder],
-      [-section.topWidth, section.top],
-      [section.topWidth, section.top],
-      [section.width, section.shoulder],
-      [section.width, section.bottom + 0.13],
-      [lowerWidth, section.bottom]
-    ];
-    for (const [x, y] of points) positions.push(x, y, section.z);
-  }
-  const indices: number[] = [];
-  for (let section = 0; section < sections.length - 1; section++) {
-    for (let side = 0; side < profileCount; side++) {
-      const nextSide = (side + 1) % profileCount;
-      const a = section * profileCount + side;
-      const b = section * profileCount + nextSide;
-      const c = (section + 1) * profileCount + side;
-      const d = (section + 1) * profileCount + nextSide;
-      indices.push(a, b, c, c, b, d);
+const widthKeys: readonly Key[] = [
+  [BODY_FRONT, 0.76], [-2.34, 0.93], [-1.75, 1.0], [-1.4, 1.04], [-0.75, 1.0],
+  [0.3, 0.98], [1.0, 1.04], [1.42, 1.09], [2.08, 1.0], [2.4, 0.91], [BODY_REAR, 0.8]
+];
+const beltKeys: readonly Key[] = [
+  [BODY_FRONT, 0.34], [-2.2, 0.49], [-1.45, 0.55], [-0.62, 0.54],
+  [0.75, 0.56], [1.45, 0.61], [2.15, 0.54], [BODY_REAR, 0.41]
+];
+const topKeys: readonly Key[] = [
+  [BODY_FRONT, 0.36], [-2.18, 0.51], [-1.45, 0.61], [-0.72, 0.62],
+  [0.72, 0.62], [1.45, 0.66], [2.15, 0.58], [BODY_REAR, 0.43]
+];
+
+function catmull(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 0.5 * ((2 * p1) + (-p0 + p2) * t
+    + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
+    + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+}
+
+function sampleKeys(position: number, keys: readonly Key[]): number {
+  if (position <= keys[0][0]) return keys[0][1];
+  if (position >= keys[keys.length - 1][0]) return keys[keys.length - 1][1];
+  let index = 0;
+  while (index < keys.length - 2 && position > keys[index + 1][0]) index++;
+  const left = keys[index];
+  const right = keys[index + 1];
+  const t = (position - left[0]) / (right[0] - left[0]);
+  return catmull(
+    keys[Math.max(0, index - 1)][1], left[1], right[1], keys[Math.min(keys.length - 1, index + 2)][1], t
+  );
+}
+
+function bodyWidthAt(z: number): number { return sampleKeys(z, widthKeys); }
+function bodyBeltAt(z: number): number { return sampleKeys(z, beltKeys); }
+function bodyTopAt(z: number): number { return sampleKeys(z, topKeys); }
+
+function bodyProfile(z: number): Vector2[] {
+  const width = bodyWidthAt(z);
+  const bottom = -0.35 + 0.025 * Math.cos(z * 0.7);
+  const belt = bodyBeltAt(z);
+  const top = bodyTopAt(z);
+  const landmarks = [
+    new Vector2(-width * 0.74, bottom), new Vector2(-width * 0.93, bottom + 0.055),
+    new Vector2(-width, bottom + 0.17), new Vector2(-width, belt - 0.18),
+    new Vector2(-width * 0.995, belt - 0.055), new Vector2(-width * 0.93, belt + 0.045),
+    new Vector2(-width * 0.7, top), new Vector2(0, top + 0.022), new Vector2(width * 0.7, top),
+    new Vector2(width * 0.93, belt + 0.045), new Vector2(width * 0.995, belt - 0.055),
+    new Vector2(width, belt - 0.18), new Vector2(width, bottom + 0.17),
+    new Vector2(width * 0.93, bottom + 0.055), new Vector2(width * 0.74, bottom)
+  ];
+  const result: Vector2[] = [];
+  for (let index = 0; index < landmarks.length; index++) {
+    const a = landmarks[index];
+    const b = landmarks[(index + 1) % landmarks.length];
+    for (let step = 0; step < PROFILE_SUBDIVISIONS; step++) {
+      const t = step / PROFILE_SUBDIVISIONS;
+      const eased = t * t * (3 - 2 * t);
+      result.push(new Vector2(MathUtils.lerp(a.x, b.x, eased), MathUtils.lerp(a.y, b.y, eased)));
     }
   }
-  for (const end of [0, sections.length - 1]) {
-    const centerIndex = positions.length / 3;
-    const section = sections[end];
-    positions.push(0, (section.bottom + section.top) * 0.5, section.z);
+  return result;
+}
+
+function buildBodyGeometry(): BufferGeometry {
+  const longitudinalSegments = 96;
+  const profiles: Vector2[][] = [];
+  const positions: number[] = [];
+  for (let longitudinal = 0; longitudinal <= longitudinalSegments; longitudinal++) {
+    const z = MathUtils.lerp(BODY_FRONT, BODY_REAR, longitudinal / longitudinalSegments);
+    const profile = bodyProfile(z);
+    profiles.push(profile);
+    for (const point of profile) positions.push(point.x, point.y, z);
+  }
+  const profileCount = profiles[0].length;
+  const indices: number[] = [];
+  const insideWheelOpening = (a: number, b: number, c: number, d: number): boolean => {
+    const cx = (positions[a * 3] + positions[b * 3] + positions[c * 3] + positions[d * 3]) * 0.25;
+    const cy = (positions[a * 3 + 1] + positions[b * 3 + 1] + positions[c * 3 + 1] + positions[d * 3 + 1]) * 0.25;
+    const cz = (positions[a * 3 + 2] + positions[b * 3 + 2] + positions[c * 3 + 2] + positions[d * 3 + 2]) * 0.25;
+    if (Math.abs(cx) < bodyWidthAt(cz) * 0.86 || cy > WHEEL_Y + ARCH_RADIUS + 0.025) return false;
+    return [FRONT_AXLE_Z, REAR_AXLE_Z].some((axle) => {
+      const dz = (cz - axle) / ARCH_RADIUS;
+      const dy = (cy - WHEEL_Y) / ARCH_RADIUS;
+      return dz * dz + dy * dy < 1;
+    });
+  };
+  for (let longitudinal = 0; longitudinal < longitudinalSegments; longitudinal++) {
     for (let side = 0; side < profileCount; side++) {
       const next = (side + 1) % profileCount;
-      if (end === 0) indices.push(centerIndex, next, side);
-      else indices.push(centerIndex, end * profileCount + side, end * profileCount + next);
+      const a = longitudinal * profileCount + side;
+      const b = longitudinal * profileCount + next;
+      const c = (longitudinal + 1) * profileCount + side;
+      const d = (longitudinal + 1) * profileCount + next;
+      if (!insideWheelOpening(a, b, c, d)) indices.push(a, c, b, c, d, b);
+    }
+  }
+  for (const end of [0, longitudinalSegments]) {
+    const center = positions.length / 3;
+    positions.push(0, 0.04, end === 0 ? BODY_FRONT : BODY_REAR);
+    for (let side = 0; side < profileCount; side++) {
+      const next = (side + 1) % profileCount;
+      if (end === 0) indices.push(center, side, next);
+      else indices.push(center, end * profileCount + next, end * profileCount + side);
     }
   }
   const geometry = new BufferGeometry();
@@ -97,32 +181,83 @@ function loftGeometry(sections: readonly BodySection[]): BufferGeometry {
   return geometry;
 }
 
-function quadGeometry(a: Vector3, b: Vector3, c: Vector3, d: Vector3): BufferGeometry {
+function parametricGeometry(uSegments: number, vSegments: number, sample: SurfaceSampler, flipWinding = false): BufferGeometry {
+  const positions: number[] = [];
+  const target = new Vector3();
+  for (let uIndex = 0; uIndex <= uSegments; uIndex++) {
+    for (let vIndex = 0; vIndex <= vSegments; vIndex++) {
+      sample(uIndex / uSegments, vIndex / vSegments, target);
+      positions.push(target.x, target.y, target.z);
+    }
+  }
+  const indices: number[] = [];
+  const stride = vSegments + 1;
+  for (let u = 0; u < uSegments; u++) {
+    for (let v = 0; v < vSegments; v++) {
+      const a = u * stride + v;
+      const b = (u + 1) * stride + v;
+      const c = a + 1;
+      const d = b + 1;
+      if (flipWinding) indices.push(a, c, b, b, c, d);
+      else indices.push(a, b, c, b, d, c);
+    }
+  }
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute([
-    a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z
-  ], 3));
-  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
 }
 
-function mesh(geometry: BufferGeometry, material: MeshStandardMaterial | MeshPhysicalMaterial | MeshBasicMaterial): Mesh {
+function mesh(geometry: BufferGeometry, material: Material, name?: string): Mesh {
   const result = new Mesh(geometry, material);
-  result.castShadow = material !== glassMaterial && material !== contactShadowMaterial;
-  result.receiveShadow = material !== glassMaterial;
+  if (name) result.name = name;
+  result.castShadow = material !== glassMaterial && material !== contactShadowMaterial
+    && material !== flameOuterMaterial && material !== flameCoreMaterial;
+  result.receiveShadow = material !== glassMaterial && material !== flameOuterMaterial && material !== flameCoreMaterial;
   return result;
 }
 
-function addBox(parent: Group, size: [number, number, number], position: [number, number, number],
-  material: MeshStandardMaterial | MeshPhysicalMaterial, rotation: [number, number, number] = [0, 0, 0]): Mesh {
-  const result = mesh(new BoxGeometry(...size, 2, 2, 2), material);
-  result.position.set(...position);
-  result.rotation.set(...rotation);
-  parent.add(result);
+function curve(points: readonly Vector3[], radius: number, material: Material, tubularSegments = 32, radialSegments = 7): Mesh {
+  return mesh(new TubeGeometry(new CatmullRomCurve3([...points]), tubularSegments, radius, radialSegments, false), material);
+}
+
+function circlePanel(radius: number, material: Material, position: Vector3, facingRear = false): Mesh {
+  const result = mesh(new CircleGeometry(radius, 32), material);
+  result.position.copy(position);
+  if (facingRear) result.rotation.y = Math.PI;
   return result;
+}
+
+function addArch(parent: Group, side: number, axleZ: number): void {
+  const points: Vector3[] = [];
+  const width = bodyWidthAt(axleZ) + 0.018;
+  for (let index = 0; index <= 24; index++) {
+    const angle = index / 24 * Math.PI;
+    points.push(new Vector3(side * width, WHEEL_Y + Math.sin(angle) * ARCH_RADIUS, axleZ - Math.cos(angle) * ARCH_RADIUS));
+  }
+  parent.add(curve(points, 0.026, darkPaintMaterial, 48, 8));
+}
+
+function addPanelGap(parent: Group, points: readonly Vector3[]): void {
+  parent.add(curve(points, 0.007, trimMaterial, Math.max(12, points.length * 5), 5));
+}
+
+function createTyreGeometry(radius: number, width: number): LatheGeometry {
+  const half = width * 0.5;
+  const profile = [
+    new Vector2(radius - 0.1, -half * 0.7), new Vector2(radius - 0.045, -half),
+    new Vector2(radius + 0.018, -half * 0.94), new Vector2(radius + 0.05, -half * 0.6),
+    new Vector2(radius + 0.055, 0), new Vector2(radius + 0.05, half * 0.6),
+    new Vector2(radius + 0.018, half * 0.94), new Vector2(radius - 0.045, half),
+    new Vector2(radius - 0.1, half * 0.7), new Vector2(radius - 0.125, 0),
+    new Vector2(radius - 0.1, -half * 0.7)
+  ];
+  const geometry = new LatheGeometry(profile, 64);
+  geometry.rotateZ(Math.PI / 2);
+  return geometry;
 }
 
 export class VehicleModel {
@@ -130,196 +265,465 @@ export class VehicleModel {
   readonly wheels: Group[] = [];
   readonly frontPivots: Group[] = [];
   readonly triangleCount: number;
+  readonly bodyTriangleCount: number;
+  private readonly bodyShell = new Group();
+  private readonly exteriorTrim = new Group();
+  private readonly glass = new Group();
+  private readonly interior = new Group();
+  private readonly undercarriage = new Group();
+  private readonly exhaustFlames: Group[] = [];
+  private readonly steeringWheel = new Group();
+  private readonly originalMaterials = new Map<Mesh, Material | Material[]>();
+  private backfireTime = 0;
+  private backfireStrength = 0;
+  private wireframeEnabled = false;
+  private silhouetteEnabled = false;
 
   constructor() {
+    this.group.name = 'VehicleVisual';
+    this.bodyShell.name = 'BodyShell';
+    this.exteriorTrim.name = 'ExteriorTrim';
+    this.glass.name = 'Glass';
+    this.interior.name = 'Interior';
+    this.undercarriage.name = 'Undercarriage';
+    this.group.add(this.bodyShell, this.exteriorTrim, this.glass, this.interior, this.undercarriage);
     this.buildBody();
-    this.buildFascias();
-    this.buildInteriorAndGlass();
+    this.bodyTriangleCount = this.countTriangles(this.bodyShell);
+    this.buildExteriorTrim();
+    this.buildGlass();
+    this.buildInterior();
     this.buildWheels();
+    this.buildUndercarriage();
     this.buildContactShadow();
-    this.group.traverse((object) => {
-      if (object instanceof Mesh) {
-        object.castShadow = object.material !== glassMaterial && object.material !== contactShadowMaterial;
-        object.receiveShadow = object.material !== glassMaterial;
-      }
-    });
-    this.triangleCount = this.countTriangles();
+    this.triangleCount = this.countTriangles(this.group);
   }
 
   private buildBody(): void {
-    const lowerBody = mesh(loftGeometry([
-      { z: -2.46, width: 0.86, bottom: -0.3, shoulder: 0.18, topWidth: 0.72, top: 0.42 },
-      { z: -2.25, width: 0.98, bottom: -0.32, shoulder: 0.35, topWidth: 0.84, top: 0.52 },
-      { z: -1.62, width: 1.03, bottom: -0.33, shoulder: 0.48, topWidth: 0.91, top: 0.59 },
-      { z: -0.72, width: 1.04, bottom: -0.34, shoulder: 0.52, topWidth: 0.91, top: 0.59 },
-      { z: 0.55, width: 1.05, bottom: -0.34, shoulder: 0.54, topWidth: 0.92, top: 0.6 },
-      { z: 1.45, width: 1.09, bottom: -0.32, shoulder: 0.58, topWidth: 0.95, top: 0.63 },
-      { z: 2.16, width: 1.02, bottom: -0.29, shoulder: 0.52, topWidth: 0.84, top: 0.57 },
-      { z: 2.38, width: 0.9, bottom: -0.22, shoulder: 0.4, topWidth: 0.75, top: 0.48 }
-    ]), bodyMaterial);
-    this.group.add(lowerBody);
-
-    const cabin = mesh(loftGeometry([
-      { z: -0.72, width: 0.86, bottom: 0.48, shoulder: 0.56, topWidth: 0.69, top: 0.72 },
-      { z: -0.4, width: 0.82, bottom: 0.51, shoulder: 0.84, topWidth: 0.62, top: 1.18 },
-      { z: 0.48, width: 0.83, bottom: 0.52, shoulder: 0.94, topWidth: 0.65, top: 1.24 },
-      { z: 0.9, width: 0.77, bottom: 0.51, shoulder: 0.82, topWidth: 0.58, top: 1.09 },
-      { z: 1.18, width: 0.68, bottom: 0.5, shoulder: 0.65, topWidth: 0.52, top: 0.72 }
-    ]), bodyMaterial);
-    this.group.add(cabin);
-
-    addBox(this.group, [1.67, 0.08, 1.42], [0, 0.64, -1.38], bodyMaterial, [-0.035, 0, 0]);
-    addBox(this.group, [0.68, 0.08, 0.92], [0, 0.71, -1.47], bodyDarkMaterial, [-0.035, 0, 0]);
-    addBox(this.group, [0.48, 0.06, 0.48], [0, 0.77, -1.54], grilleMaterial, [-0.035, 0, 0]);
-    addBox(this.group, [1.78, 0.07, 0.82], [0, 0.68, 1.63], bodyMaterial, [0.025, 0, 0]);
-    addBox(this.group, [0.08, 0.2, 2.0], [-1.045, -0.1, 0.1], blackTrimMaterial);
-    addBox(this.group, [0.08, 0.2, 2.0], [1.045, -0.1, 0.1], blackTrimMaterial);
+    this.bodyShell.add(mesh(buildBodyGeometry(), paintMaterial, 'MainBody'));
+    const roof = parametricGeometry(64, 24, (u, v, target) => {
+      const z = MathUtils.lerp(-0.57, 1.61, u);
+      const roofCenter = sampleKeys(z, [[-0.57, 0.69], [-0.34, 1.16], [0.03, 1.3], [0.82, 1.31], [1.25, 1.19], [1.61, 0.7]]);
+      const halfWidth = sampleKeys(z, [[-0.57, 0.73], [-0.34, 0.64], [0.05, 0.62], [0.85, 0.64], [1.25, 0.59], [1.61, 0.7]]);
+      const across = v * 2 - 1;
+      target.set(across * halfWidth, roofCenter - 0.095 * Math.pow(Math.abs(across), 2.35), z);
+      return target;
+    });
+    this.bodyShell.add(mesh(roof, paintMaterial, 'CurvedRoof'));
     for (const side of [-1, 1]) {
-      addBox(this.group, [0.07, 0.12, 0.24], [side * 0.93, 0.68, -0.48], bodyDarkMaterial, [0, 0, side * 0.12]);
-      addBox(this.group, [0.035, 0.045, 0.22], [side * 1.075, 0.35, 0.3], chromeMaterial);
-      addBox(this.group, [0.035, 0.06, 0.18], [side * 1.07, 0.13, -1.92], amberMaterial);
-      addBox(this.group, [0.035, 0.06, 0.18], [side * 1.07, 0.15, 1.95], tailMaterial);
+      addArch(this.bodyShell, side, FRONT_AXLE_Z);
+      addArch(this.bodyShell, side, REAR_AXLE_Z);
+      this.buildPillars(side);
+      const sideX = side * 1.012;
+      addPanelGap(this.bodyShell, [new Vector3(sideX, 0.55, -0.59), new Vector3(sideX, 0.31, -0.62), new Vector3(sideX, -0.17, -0.61), new Vector3(sideX, -0.29, -0.52)]);
+      addPanelGap(this.bodyShell, [new Vector3(sideX, 0.56, 1.34), new Vector3(sideX, 0.28, 1.38), new Vector3(sideX, -0.17, 1.37), new Vector3(sideX, -0.29, 1.3)]);
+      this.exteriorTrim.add(curve([new Vector3(side * 1.024, 0.34, 0.77), new Vector3(side * 1.032, 0.34, 0.88)], 0.018, chromeMaterial, 8, 7));
     }
-    for (const x of [-1.055, 1.055]) {
-      for (const z of [-1.47, 1.43]) {
-        const cavity = mesh(new CircleGeometry(0.445, 40), grilleMaterial);
-        cavity.rotation.y = x > 0 ? Math.PI / 2 : -Math.PI / 2;
-        cavity.position.set(x, -0.2, z);
-        this.group.add(cavity);
-        const arch = mesh(new TorusGeometry(0.445, 0.055, 10, 48, Math.PI), bodyDarkMaterial);
-        arch.rotation.y = Math.PI / 2;
-        arch.rotation.x = Math.PI / 2;
-        arch.position.set(x, -0.2, z);
-        this.group.add(arch);
+    this.addHoodAndTrunkGaps();
+  }
+
+  private buildPillars(side: number): void {
+    this.bodyShell.add(curve([
+      new Vector3(side * 0.79, 0.58, -0.59), new Vector3(side * 0.7, 0.95, -0.44),
+      new Vector3(side * 0.63, 1.19, -0.3)
+    ], 0.045, paintMaterial, 20, 8));
+    this.bodyShell.add(curve([
+      new Vector3(side * 0.75, 0.57, 0.42), new Vector3(side * 0.66, 0.91, 0.44),
+      new Vector3(side * 0.63, 1.24, 0.44)
+    ], 0.052, trimMaterial, 18, 8));
+    const cPillar = parametricGeometry(24, 8, (u, v, target) => {
+      const z = MathUtils.lerp(1.07, 1.68, u);
+      const lowerY = MathUtils.lerp(0.57, 0.62, u);
+      const upperY = sampleKeys(z, [[1.07, 1.24], [1.3, 1.1], [1.68, 0.68]]);
+      const y = MathUtils.lerp(lowerY, upperY, v);
+      const halfWidth = sampleKeys(z, [[1.07, 0.67], [1.3, 0.68], [1.68, 0.74]]);
+      target.set(side * (halfWidth + 0.035 * (1 - v)), y, z);
+      return target;
+    }, side > 0);
+    this.bodyShell.add(mesh(cPillar, paintMaterial, side < 0 ? 'LeftCPillar' : 'RightCPillar'));
+  }
+
+  private addHoodAndTrunkGaps(): void {
+    for (const side of [-1, 1]) {
+      const hoodPoints: Vector3[] = [];
+      for (let i = 0; i <= 12; i++) {
+        const z = MathUtils.lerp(-2.28, -0.65, i / 12);
+        hoodPoints.push(new Vector3(side * bodyWidthAt(z) * 0.69, bodyTopAt(z) + 0.028, z));
       }
+      addPanelGap(this.bodyShell, hoodPoints);
+      const trunkPoints: Vector3[] = [];
+      for (let i = 0; i <= 9; i++) {
+        const z = MathUtils.lerp(1.66, 2.29, i / 9);
+        trunkPoints.push(new Vector3(side * bodyWidthAt(z) * 0.69, bodyTopAt(z) + 0.025, z));
+      }
+      addPanelGap(this.bodyShell, trunkPoints);
+    }
+    addPanelGap(this.bodyShell, [new Vector3(-0.68, 0.535, -2.27), new Vector3(0, 0.55, -2.3), new Vector3(0.68, 0.535, -2.27)]);
+    addPanelGap(this.bodyShell, [new Vector3(-0.66, 0.55, 2.28), new Vector3(0, 0.57, 2.31), new Vector3(0.66, 0.55, 2.28)]);
+  }
+
+  private buildExteriorTrim(): void {
+    this.buildFrontFascia();
+    this.buildRearFascia();
+    for (const side of [-1, 1]) {
+      this.exteriorTrim.add(curve([
+        new Vector3(side * 1.018, -0.23, -0.82), new Vector3(side * 1.01, -0.26, 0.1),
+        new Vector3(side * 1.035, -0.24, 0.82)
+      ], 0.025, trimMaterial, 32, 7));
+      this.exteriorTrim.add(curve([
+        new Vector3(side * 0.75, 1.17, -0.34), new Vector3(side * 0.66, 1.31, 0.25),
+        new Vector3(side * 0.66, 1.27, 0.96), new Vector3(side * 0.64, 1.15, 1.25)
+      ], 0.018, chromeMaterial, 36, 6));
     }
   }
 
-  private buildFascias(): void {
-    addBox(this.group, [1.82, 0.34, 0.1], [0, 0.23, -2.44], grilleMaterial);
-    addBox(this.group, [2.0, 0.11, 0.14], [0, -0.06, -2.5], chromeMaterial);
-    addBox(this.group, [1.72, 0.16, 0.12], [0, -0.21, -2.42], blackTrimMaterial);
-    const headlightGeometry = new CylinderGeometry(0.155, 0.17, 0.09, 32);
-    headlightGeometry.rotateX(Math.PI / 2);
-    for (const x of [-0.72, -0.34, 0.34, 0.72]) {
-      const light = mesh(headlightGeometry, headlightMaterial);
-      light.position.set(x, 0.28, -2.51);
-      this.group.add(light);
+  private buildFrontFascia(): void {
+    const surround = parametricGeometry(36, 8, (u, v, target) => {
+      const x = MathUtils.lerp(-0.94, 0.94, u);
+      const y = MathUtils.lerp(0.04, 0.47, v);
+      target.set(x, y, -2.515 + 0.055 * x * x);
+      return target;
+    });
+    this.exteriorTrim.add(mesh(surround, darkPaintMaterial, 'FrontFascia'));
+    const grille = parametricGeometry(36, 6, (u, v, target) => {
+      const x = MathUtils.lerp(-0.87, 0.87, u);
+      const y = MathUtils.lerp(0.1, 0.4, v);
+      target.set(x, y, -2.535 + 0.045 * x * x);
+      return target;
+    });
+    this.exteriorTrim.add(mesh(grille, grilleMaterial, 'RecessedGrille'));
+    for (let row = 0; row < 6; row++) {
+      const y = 0.12 + row * 0.052;
+      this.exteriorTrim.add(curve([new Vector3(-0.84, y, -2.557), new Vector3(0, y, -2.575), new Vector3(0.84, y, -2.557)], 0.009, darkChromeMaterial, 30, 5));
     }
-    for (let i = -4; i <= 4; i++) addBox(this.group, [0.025, 0.25, 0.035], [i * 0.18, 0.23, -2.505], chromeMaterial);
-    for (const x of [-0.88, 0.88]) addBox(this.group, [0.18, 0.09, 0.07], [x, 0.02, -2.53], amberMaterial);
+    for (const x of [-0.67, -0.3, 0.3, 0.67]) this.addHeadlight(x);
+    this.exteriorTrim.add(curve([
+      new Vector3(-0.98, -0.03, -2.48), new Vector3(-0.52, -0.08, -2.56),
+      new Vector3(0, -0.09, -2.58), new Vector3(0.52, -0.08, -2.56), new Vector3(0.98, -0.03, -2.48)
+    ], 0.045, chromeMaterial, 48, 9));
+    for (const x of [-0.83, 0.83]) this.exteriorTrim.add(circlePanel(0.075, amberMaterial, new Vector3(x, -0.13, -2.505), true));
+  }
 
-    addBox(this.group, [1.88, 0.33, 0.1], [0, 0.25, 2.37], grilleMaterial);
-    addBox(this.group, [2.02, 0.12, 0.14], [0, -0.08, 2.46], chromeMaterial);
+  private addHeadlight(x: number): void {
+    const cavity = mesh(new CylinderGeometry(0.155, 0.17, 0.09, 32, 1, false), grilleMaterial);
+    cavity.rotation.x = Math.PI / 2;
+    cavity.position.set(x, 0.27, -2.55);
+    const bezel = mesh(new TorusGeometry(0.15, 0.018, 9, 36), chromeMaterial);
+    bezel.position.set(x, 0.27, -2.605);
+    const reflector = circlePanel(0.125, chromeMaterial, new Vector3(x, 0.27, -2.612), true);
+    const lens = circlePanel(0.112, headlightLensMaterial, new Vector3(x, 0.27, -2.62), true);
+    this.exteriorTrim.add(cavity, bezel, reflector, lens);
+  }
+
+  private buildRearFascia(): void {
+    const rearPanel = parametricGeometry(36, 8, (u, v, target) => {
+      const x = MathUtils.lerp(-0.93, 0.93, u);
+      const y = MathUtils.lerp(0.03, 0.47, v);
+      target.set(x, y, 2.515 - 0.05 * x * x);
+      return target;
+    });
+    this.exteriorTrim.add(mesh(rearPanel, grilleMaterial, 'RearPanel'));
     for (const side of [-1, 1]) {
-      for (let segment = 0; segment < 3; segment++) {
-        addBox(this.group, [0.17, 0.16, 0.07], [side * (0.5 + segment * 0.19), 0.3, 2.44], tailMaterial);
+      for (let index = 0; index < 3; index++) {
+        const x = side * (0.48 + index * 0.19);
+        const housing = mesh(new TorusGeometry(0.092, 0.014, 8, 28), darkChromeMaterial);
+        housing.position.set(x, 0.29, 2.537);
+        const lens = circlePanel(0.078, tailLensMaterial, new Vector3(x, 0.29, 2.545));
+        this.exteriorTrim.add(housing, lens);
       }
     }
-    addBox(this.group, [0.36, 0.18, 0.07], [0, 0.23, 2.45], blackTrimMaterial);
-    addBox(this.group, [0.12, 0.08, 0.075], [-0.24, 0.23, 2.5], reverseMaterial);
-    addBox(this.group, [0.12, 0.08, 0.075], [0.24, 0.23, 2.5], reverseMaterial);
-    const exhaustGeometry = new CylinderGeometry(0.065, 0.075, 0.42, 18, 1, true);
-    exhaustGeometry.rotateX(Math.PI / 2);
+    this.exteriorTrim.add(curve([
+      new Vector3(-0.99, -0.05, 2.47), new Vector3(-0.52, -0.1, 2.55),
+      new Vector3(0, -0.11, 2.57), new Vector3(0.52, -0.1, 2.55), new Vector3(0.99, -0.05, 2.47)
+    ], 0.045, chromeMaterial, 48, 9));
+    this.buildExhaust();
+  }
+
+  private buildExhaust(): void {
     for (const x of [-0.62, 0.62]) {
-      const exhaust = mesh(exhaustGeometry, chromeMaterial);
-      exhaust.position.set(x, -0.27, 2.42);
-      this.group.add(exhaust);
+      const pipe = mesh(new CylinderGeometry(0.064, 0.07, 0.42, 20, 1, true), chromeMaterial);
+      pipe.rotation.x = Math.PI / 2;
+      pipe.position.set(x, -0.28, 2.48);
+      const inner = circlePanel(0.052, grilleMaterial, new Vector3(x, -0.28, 2.705));
+      this.exteriorTrim.add(pipe, inner);
+      const flame = new Group();
+      flame.position.set(x, -0.28, 2.77);
+      flame.visible = false;
+      const outer = mesh(new ConeGeometry(0.105, 0.52, 14, 1, true), flameOuterMaterial);
+      outer.rotation.x = Math.PI / 2;
+      const core = mesh(new ConeGeometry(0.052, 0.35, 12, 1, true), flameCoreMaterial);
+      core.rotation.x = Math.PI / 2;
+      core.position.z = -0.045;
+      flame.add(outer, core);
+      this.exteriorTrim.add(flame);
+      this.exhaustFlames.push(flame);
     }
   }
 
-  private buildInteriorAndGlass(): void {
-    addBox(this.group, [1.46, 0.12, 1.8], [0, 0.43, 0.2], interiorMaterial);
-    addBox(this.group, [1.48, 0.28, 0.3], [0, 0.69, -0.5], interiorMaterial, [-0.08, 0, 0]);
-    addBox(this.group, [0.22, 0.17, 0.06], [-0.38, 0.79, -0.68], blackTrimMaterial);
-    addBox(this.group, [0.2, 0.15, 0.06], [-0.1, 0.79, -0.68], blackTrimMaterial);
-    for (const x of [-0.38, 0.38]) {
-      addBox(this.group, [0.43, 0.16, 0.5], [x, 0.54, 0.02], interiorAccentMaterial);
-      addBox(this.group, [0.42, 0.62, 0.16], [x, 0.78, 0.25], interiorAccentMaterial, [-0.16, 0, 0]);
-    }
-    addBox(this.group, [0.33, 0.18, 0.92], [0, 0.55, 0.22], interiorMaterial);
-    addBox(this.group, [1.25, 0.18, 0.5], [0, 0.58, 0.78], interiorAccentMaterial);
-    addBox(this.group, [1.2, 0.43, 0.15], [0, 0.76, 0.98], interiorAccentMaterial, [0.16, 0, 0]);
-    const steeringWheel = mesh(new TorusGeometry(0.16, 0.025, 10, 32), blackTrimMaterial);
-    steeringWheel.position.set(-0.38, 0.8, -0.52);
-    steeringWheel.rotation.x = -0.2;
-    this.group.add(steeringWheel);
-
-    const windshield = mesh(quadGeometry(
-      new Vector3(-0.76, 0.61, -0.7), new Vector3(0.76, 0.61, -0.7),
-      new Vector3(0.59, 1.16, -0.39), new Vector3(-0.59, 1.16, -0.39)
-    ), glassMaterial);
-    const rearWindow = mesh(quadGeometry(
-      new Vector3(-0.58, 1.13, 0.53), new Vector3(0.58, 1.13, 0.53),
-      new Vector3(0.7, 0.61, 1.12), new Vector3(-0.7, 0.61, 1.12)
-    ), glassMaterial);
-    this.group.add(windshield, rearWindow);
+  private buildGlass(): void {
+    const windshield = parametricGeometry(30, 16, (u, v, target) => {
+      const across = u * 2 - 1;
+      const y = MathUtils.lerp(0.61, 1.18, v);
+      const z = MathUtils.lerp(-0.61, -0.31, v) - 0.025 - 0.018 * (1 - across * across);
+      const width = MathUtils.lerp(0.76, 0.61, v);
+      target.set(across * width, y + 0.018 * (1 - across * across), z);
+      return target;
+    });
+    this.glass.add(mesh(windshield, glassMaterial, 'Windshield'));
+    const rearWindow = parametricGeometry(30, 16, (u, v, target) => {
+      const across = u * 2 - 1;
+      const y = MathUtils.lerp(0.62, 1.17, v);
+      const z = MathUtils.lerp(1.67, 1.27, v) + 0.025 + 0.018 * (1 - across * across);
+      const width = MathUtils.lerp(0.72, 0.59, v);
+      target.set(across * width, y + 0.015 * (1 - across * across), z);
+      return target;
+    });
+    this.glass.add(mesh(rearWindow, glassMaterial, 'RearWindow'));
     for (const side of [-1, 1]) {
-      const x = side * 0.805;
-      const sideGlass = mesh(quadGeometry(
-        new Vector3(x, 0.61, -0.59), new Vector3(x, 1.13, -0.32),
-        new Vector3(x, 1.12, 0.48), new Vector3(x, 0.61, 0.95)
-      ), glassMaterial);
-      this.group.add(sideGlass);
-      addBox(this.group, [0.035, 0.58, 0.055], [x, 0.86, 0.53], blackTrimMaterial, [-0.5, 0, 0]);
-      addBox(this.group, [0.035, 0.07, 1.52], [x, 0.59, 0.17], blackTrimMaterial);
+      this.glass.add(mesh(parametricGeometry(28, 12, (u, v, target) => {
+        const z = MathUtils.lerp(-0.52, 0.39, u);
+        const upper = sampleKeys(z, [[-0.52, 0.77], [-0.28, 1.14], [0.39, 1.21]]);
+        target.set(side * (0.78 - 0.105 * v + 0.008 * Math.sin(u * Math.PI)), MathUtils.lerp(0.61, upper, v), z);
+        return target;
+      }), glassMaterial, side < 0 ? 'LeftFrontSideWindow' : 'RightFrontSideWindow'));
+      this.glass.add(mesh(parametricGeometry(24, 12, (u, v, target) => {
+        const z = MathUtils.lerp(0.5, 1.29, u);
+        const upper = sampleKeys(z, [[0.5, 1.22], [0.98, 1.2], [1.29, 1.05]]);
+        target.set(side * (0.78 - 0.11 * v + 0.01 * Math.sin(u * Math.PI)), MathUtils.lerp(0.61, upper, v), z);
+        return target;
+      }), glassMaterial, side < 0 ? 'LeftQuarterWindow' : 'RightQuarterWindow'));
     }
+  }
+
+  private buildInterior(): void {
+    const dashboard = parametricGeometry(30, 10, (u, v, target) => {
+      const x = MathUtils.lerp(-0.68, 0.68, u);
+      target.set(x, 0.72 + 0.065 * (1 - x * x / 0.47), MathUtils.lerp(-0.55, -0.24, v));
+      return target;
+    });
+    this.interior.add(mesh(dashboard, interiorMaterial, 'Dashboard'));
+    for (const x of [-0.43, -0.25, 0.2]) {
+      const bezel = mesh(new TorusGeometry(x === 0.2 ? 0.055 : 0.075, 0.012, 8, 28), chromeMaterial);
+      bezel.position.set(x, 0.79, -0.565);
+      this.interior.add(bezel, circlePanel(x === 0.2 ? 0.047 : 0.065, gaugeMaterial, new Vector3(x, 0.79, -0.573), true));
+    }
+    this.buildSteeringWheel();
+    this.addBucketSeat(-0.38, 0.02);
+    this.addBucketSeat(0.38, 0.02);
+    this.addRearBench();
+    const console = mesh(new CapsuleGeometry(0.1, 0.52, 6, 14), interiorMaterial, 'CenterConsole');
+    console.rotation.x = Math.PI / 2;
+    console.position.set(0, 0.48, 0.18);
+    console.scale.set(1, 1, 0.78);
+    this.interior.add(console);
+    for (const side of [-1, 1]) {
+      const doorPanel = parametricGeometry(20, 8, (u, v, target) => {
+        target.set(side * 0.93, MathUtils.lerp(0.02, 0.52, v), MathUtils.lerp(-0.48, 1.2, u));
+        return target;
+      });
+      this.interior.add(mesh(doorPanel, upholsteryMaterial, side < 0 ? 'LeftInnerDoor' : 'RightInnerDoor'));
+    }
+  }
+
+  private addBucketSeat(x: number, z: number): void {
+    const seat = new Group();
+    seat.name = x < 0 ? 'DriverSeat' : 'PassengerSeat';
+    const cushion = mesh(new CapsuleGeometry(0.16, 0.34, 6, 14), upholsteryMaterial);
+    cushion.rotation.x = Math.PI / 2;
+    cushion.scale.set(1.28, 1, 0.72);
+    cushion.position.y = 0.42;
+    const back = mesh(new CapsuleGeometry(0.18, 0.42, 7, 14), upholsteryMaterial);
+    back.scale.set(1.25, 1, 0.62);
+    back.rotation.x = -0.14;
+    back.position.set(0, 0.72, 0.18);
+    const bolsterLeft = mesh(new CapsuleGeometry(0.055, 0.38, 5, 10), interiorMaterial);
+    bolsterLeft.position.set(-0.19, 0.7, 0.16);
+    bolsterLeft.rotation.x = -0.14;
+    const bolsterRight = bolsterLeft.clone();
+    bolsterRight.position.x = 0.19;
+    seat.add(cushion, back, bolsterLeft, bolsterRight);
+    seat.position.set(x, 0, z);
+    this.interior.add(seat);
+  }
+
+  private addRearBench(): void {
+    const bench = new Group();
+    bench.name = 'RearBench';
+    const cushion = mesh(new CapsuleGeometry(0.2, 0.75, 6, 16), upholsteryMaterial);
+    cushion.rotation.z = Math.PI / 2;
+    cushion.scale.set(1, 1, 0.68);
+    cushion.position.set(0, 0.43, 0.91);
+    const back = mesh(new CapsuleGeometry(0.2, 0.75, 6, 16), upholsteryMaterial);
+    back.rotation.z = Math.PI / 2;
+    back.scale.set(1, 1, 0.64);
+    back.position.set(0, 0.7, 1.11);
+    bench.add(cushion, back);
+    this.interior.add(bench);
+  }
+
+  private buildSteeringWheel(): void {
+    this.steeringWheel.name = 'SteeringWheel';
+    const rim = mesh(new TorusGeometry(0.16, 0.022, 10, 36), trimMaterial);
+    const hub = mesh(new CylinderGeometry(0.045, 0.05, 0.06, 20), darkChromeMaterial);
+    hub.rotation.x = Math.PI / 2;
+    for (const angle of [-2.18, -0.96, Math.PI / 2]) {
+      const spoke = mesh(new CylinderGeometry(0.012, 0.016, 0.12, 8), darkChromeMaterial);
+      spoke.position.set(Math.cos(angle) * 0.075, Math.sin(angle) * 0.075, 0);
+      spoke.rotation.z = angle - Math.PI / 2;
+      this.steeringWheel.add(spoke);
+    }
+    this.steeringWheel.add(rim, hub);
+    this.steeringWheel.position.set(-0.38, 0.82, -0.48);
+    this.steeringWheel.rotation.x = -0.22;
+    this.interior.add(this.steeringWheel);
   }
 
   private buildWheels(): void {
-    for (const z of [-1.47, 1.43]) {
-      for (const x of [-1.08, 1.08]) {
-        const pivot = new Group();
-        pivot.position.set(Math.sign(x) * 0.96, -0.2, z);
-        const wheel = this.createWheel(Math.sign(x));
-        pivot.add(wheel);
-        this.group.add(pivot);
-        this.wheels.push(wheel);
-        if (z < 0) this.frontPivots.push(pivot);
+    for (const z of [FRONT_AXLE_Z, REAR_AXLE_Z]) {
+      for (const side of [-1, 1]) {
+        const mount = new Group();
+        mount.name = z < 0
+          ? (side < 0 ? 'FrontLeftSteeringPivot' : 'FrontRightSteeringPivot')
+          : (side < 0 ? 'RearLeftWheelMount' : 'RearRightWheelMount');
+        mount.position.set(side * 0.94, WHEEL_Y, z);
+        const width = z > 0 ? 0.44 : 0.39;
+        const rotating = this.createWheel(side, width);
+        rotating.name = 'WheelRotatingGroup';
+        mount.add(rotating);
+        const caliper = mesh(new CapsuleGeometry(0.04, 0.12, 5, 10), caliperMaterial, 'BrakeCaliper');
+        caliper.position.set(side * (width * 0.22), 0.06, 0.15);
+        mount.add(caliper);
+        this.group.add(mount);
+        this.wheels.push(rotating);
+        if (z < 0) this.frontPivots.push(mount);
       }
     }
   }
 
-  private createWheel(side: number): Group {
+  private createWheel(side: number, width: number): Group {
     const wheel = new Group();
-    const tyreGeometry = new TorusGeometry(VEHICLE_CONFIG.wheelRadius - 0.125, 0.13, 32, 96);
-    tyreGeometry.rotateY(Math.PI / 2);
-    const tyre = mesh(tyreGeometry, rubberMaterial);
-    wheel.add(tyre);
-    const rimGeometry = new CylinderGeometry(0.225, 0.225, 0.135, 48, 2);
-    rimGeometry.rotateZ(Math.PI / 2);
-    const rim = mesh(rimGeometry, rimMaterial);
-    rim.position.x = side * 0.13;
-    wheel.add(rim);
-    const discGeometry = new CylinderGeometry(0.18, 0.18, 0.025, 48);
-    discGeometry.rotateZ(Math.PI / 2);
-    const disc = mesh(discGeometry, brakeMaterial);
-    disc.position.x = side * 0.105;
-    wheel.add(disc);
-    for (let i = 0; i < 5; i++) {
-      const spoke = mesh(new BoxGeometry(0.055, 0.26, 0.045, 1, 3, 1), rimMaterial);
-      spoke.position.x = side * 0.155;
-      spoke.rotation.x = i / 5 * Math.PI * 2;
-      wheel.add(spoke);
+    wheel.add(mesh(createTyreGeometry(VEHICLE_CONFIG.wheelRadius, width), rubberMaterial, 'RoundedTyre'));
+    for (let groove = -2; groove <= 2; groove++) {
+      const band = mesh(new TorusGeometry(VEHICLE_CONFIG.wheelRadius + 0.054, 0.007, 6, 64), treadMaterial);
+      band.rotation.y = Math.PI / 2;
+      band.position.x = groove * width * 0.16;
+      wheel.add(band);
     }
-    const caliper = mesh(new BoxGeometry(0.045, 0.14, 0.07), caliperMaterial);
-    caliper.position.set(side * 0.12, 0.06, 0.12);
-    wheel.add(caliper);
+    const faceX = side * (width * 0.5 - 0.035);
+    const barrel = mesh(new CylinderGeometry(0.23, 0.23, 0.13, 48, 2, true), rimMaterial, 'RimBarrel');
+    barrel.rotation.z = Math.PI / 2;
+    barrel.position.x = faceX;
+    wheel.add(barrel);
+    const brakeDisc = mesh(new CylinderGeometry(0.185, 0.185, 0.025, 48), brakeMaterial, 'BrakeDisc');
+    brakeDisc.rotation.z = Math.PI / 2;
+    brakeDisc.position.x = faceX - side * 0.045;
+    wheel.add(brakeDisc);
+    for (let index = 0; index < 5; index++) {
+      const angle = index / 5 * Math.PI * 2;
+      const spoke = mesh(new CylinderGeometry(0.022, 0.04, 0.29, 8), rimMaterial, 'WheelSpoke');
+      spoke.rotation.x = angle;
+      spoke.position.set(faceX + side * 0.072, Math.cos(angle) * 0.075, Math.sin(angle) * 0.075);
+      wheel.add(spoke);
+      const lug = mesh(new CylinderGeometry(0.014, 0.014, 0.03, 8), darkChromeMaterial, 'LugNut');
+      lug.rotation.z = Math.PI / 2;
+      lug.position.set(faceX + side * 0.09, Math.cos(angle) * 0.055, Math.sin(angle) * 0.055);
+      wheel.add(lug);
+    }
+    const hub = mesh(new CylinderGeometry(0.052, 0.052, 0.055, 24), darkChromeMaterial, 'WheelHub');
+    hub.rotation.z = Math.PI / 2;
+    hub.position.x = faceX + side * 0.085;
+    wheel.add(hub);
     return wheel;
   }
 
+  private buildUndercarriage(): void {
+    const floor = parametricGeometry(30, 12, (u, v, target) => {
+      const z = MathUtils.lerp(-1.65, 1.65, u);
+      const x = MathUtils.lerp(-0.72, 0.72, v);
+      target.set(x, -0.34 + 0.035 * Math.cos(x / 0.72 * Math.PI), z);
+      return target;
+    });
+    this.undercarriage.add(mesh(floor, trimMaterial, 'FloorPan'));
+    const differential = mesh(new SphereGeometry(0.18, 20, 12), darkChromeMaterial, 'RearDifferential');
+    differential.scale.set(1.35, 0.82, 0.9);
+    differential.position.set(0, -0.34, REAR_AXLE_Z);
+    this.undercarriage.add(differential);
+    const axle = mesh(new CylinderGeometry(0.045, 0.045, 1.75, 14), trimMaterial, 'RearAxle');
+    axle.rotation.z = Math.PI / 2;
+    axle.position.set(0, -0.31, REAR_AXLE_Z);
+    this.undercarriage.add(axle);
+    for (const side of [-1, 1]) {
+      this.undercarriage.add(curve([
+        new Vector3(side * 0.28, -0.32, -0.85), new Vector3(side * 0.31, -0.37, 0.45),
+        new Vector3(side * 0.47, -0.32, 1.72), new Vector3(side * 0.61, -0.28, 2.47)
+      ], 0.025, darkChromeMaterial, 44, 7));
+    }
+  }
+
   private buildContactShadow(): void {
-    const shadow = mesh(new CircleGeometry(1, 48), contactShadowMaterial);
+    const shadow = mesh(new CircleGeometry(1, 48), contactShadowMaterial, 'ContactShadow');
     shadow.rotation.x = -Math.PI / 2;
-    shadow.scale.set(1.08, 2.35, 1);
-    shadow.position.y = -0.56;
+    shadow.scale.set(1.08, 2.52, 1);
+    shadow.position.y = -0.565;
     shadow.renderOrder = 1;
     this.group.add(shadow);
   }
 
-  private countTriangles(): number {
-    let triangles = 0;
+  triggerBackfire(intensity: number): void {
+    this.backfireTime = 0.17;
+    this.backfireStrength = Math.max(this.backfireStrength, intensity);
+  }
+
+  updateEffects(dt: number): void {
+    this.backfireTime = Math.max(0, this.backfireTime - dt);
+    const active = this.backfireTime > 0;
+    const envelope = this.backfireTime / 0.17;
+    const flicker = 0.88 + Math.sin(this.backfireTime * 155) * 0.12;
+    for (let index = 0; index < this.exhaustFlames.length; index++) {
+      const flame = this.exhaustFlames[index];
+      flame.visible = active;
+      if (!active) continue;
+      const alternating = index === 0 ? 1 : 0.9;
+      flame.scale.setScalar(this.backfireStrength * flicker * alternating);
+      flame.scale.z *= 0.55 + envelope * 0.85;
+    }
+    if (!active) this.backfireStrength = 0;
+  }
+
+  updateSteeringWheel(steeringAngle: number): void {
+    this.steeringWheel.rotation.z = -steeringAngle * 2.4;
+  }
+
+  toggleWireframe(): boolean {
+    this.wireframeEnabled = !this.wireframeEnabled;
     this.group.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (material instanceof MeshStandardMaterial || material instanceof MeshPhysicalMaterial || material instanceof MeshBasicMaterial) material.wireframe = this.wireframeEnabled;
+      }
+    });
+    return this.wireframeEnabled;
+  }
+
+  setSilhouette(enabled: boolean): void {
+    if (enabled === this.silhouetteEnabled) return;
+    this.silhouetteEnabled = enabled;
+    this.group.traverse((object) => {
+      if (!(object instanceof Mesh) || object.material === contactShadowMaterial) return;
+      if (enabled) {
+        this.originalMaterials.set(object, object.material);
+        object.material = silhouetteMaterial;
+      } else {
+        const original = this.originalMaterials.get(object);
+        if (original) object.material = original;
+      }
+    });
+    if (!enabled) this.originalMaterials.clear();
+  }
+
+  private countTriangles(root: Group): number {
+    let triangles = 0;
+    root.traverse((object) => {
       if (!(object instanceof Mesh)) return;
       triangles += object.geometry.index ? object.geometry.index.count / 3 : object.geometry.getAttribute('position').count / 3;
     });

@@ -6,13 +6,16 @@ import { CONFIG, GRAPHICS_PROFILES, IS_COARSE_POINTER, detectGraphicsQuality, ty
 import { InputManager } from '../input/InputManager';
 import { UI } from '../ui/UI';
 import { AutopilotController } from '../vehicle/AutopilotController';
+import { CruiseController, runCruiseControllerProbe } from '../vehicle/CruiseController';
 import { Vehicle } from '../vehicle/Vehicle';
 import type { VehicleControls } from '../vehicle/VehicleControls';
 import { runVehiclePhysicsProbe } from '../vehicle/VehiclePhysicsProbe';
+import { runTransmissionProbe } from '../vehicle/Transmission';
 import { InfiniteWorld } from '../world/InfiniteWorld';
 import { Atmosphere } from '../world/Atmosphere';
 import { updateWind } from '../world/WorldMaterials';
 import { CameraController } from './CameraController';
+import { createVehicleEnvironment } from './VehicleEnvironment';
 
 export class Game {
   private readonly scene = new Scene();
@@ -24,6 +27,7 @@ export class Game {
   private readonly atmosphere = new Atmosphere(this.scene, GRAPHICS_PROFILES[this.quality]);
   private readonly cameraController = new CameraController(this.camera, this.world.road);
   private readonly autopilot = new AutopilotController(this.world.road);
+  private readonly cruise = new CruiseController();
   private readonly audio = new AudioEngine();
   private readonly ui: UI;
   private readonly input: InputManager;
@@ -49,15 +53,20 @@ export class Game {
     this.ui = new UI(root, {
       start: () => this.start(), toggleAuto: () => this.toggleAuto(), reset: () => this.reset(),
       toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle(this.vehicle),
-      setQuality: (quality) => this.setQuality(quality)
+      setQuality: (quality) => this.setQuality(quality), toggleCruise: () => this.toggleCruise(),
+      adjustCruise: (deltaKph) => this.cruise.adjustTargetKph(deltaKph),
+      setCruiseTarget: (targetKph) => this.cruise.setTargetKph(targetKph)
     });
     this.input = new InputManager({
       toggleAutopilot: () => this.toggleAuto(), reset: () => this.reset(), toggleMute: () => this.toggleMute(),
       toggleCamera: () => this.cameraController.toggle(this.vehicle), toggleDebug: () => this.toggleDebug(),
-      toggleFreeCamera: () => this.cameraController.toggleFreeCamera(this.vehicle)
+      toggleFreeCamera: () => this.cameraController.toggleFreeCamera(this.vehicle),
+      toggleVehicleWireframe: () => this.toggleVehicleWireframe(),
+      toggleCruise: () => this.toggleCruise(), adjustCruise: (deltaKph) => this.cruise.adjustTargetKph(deltaKph)
     });
     this.input.bindTouch(this.ui.steering, this.ui.throttle, this.ui.brake);
     this.setupScene();
+    if (import.meta.env.DEV && query.has('vehicleSilhouette')) this.vehicle.setVehicleSilhouette(true);
     this.ui.setQuality(this.quality);
     const host = document.getElementById('canvas-host');
     if (!host) throw new Error('Canvas host missing');
@@ -79,6 +88,8 @@ export class Game {
       this.renderer.domElement.dataset.roadGroundGap = roadGroundGap.toFixed(3);
       this.renderer.domElement.dataset.roadGroundProbe = roadGroundGap < 0.25 ? 'passed' : 'failed';
       this.renderer.domElement.dataset.roadsideSurfaceProbe = this.world.road.runRoadsideSurfaceProbe() ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.cruiseProbe = runCruiseControllerProbe() ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.transmissionProbe = runTransmissionProbe() ? 'passed' : 'failed';
       const physicsResults = runVehiclePhysicsProbe();
       this.renderer.domElement.dataset.physicsProbe = Object.values(physicsResults).every(Boolean) ? 'passed' : 'failed';
       this.renderer.domElement.dataset.physicsResults = JSON.stringify(physicsResults);
@@ -94,6 +105,7 @@ export class Game {
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.scene.environment = createVehicleEnvironment(this.renderer);
     this.applyQuality();
   }
 
@@ -115,14 +127,28 @@ export class Game {
   private async start(): Promise<void> {
     this.started = true;
     this.autopilot.enabled = !this.debugInspection;
-    if (this.autopilot.enabled) this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle));
+    if (this.autopilot.enabled) {
+      this.cruise.enable();
+      this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle, this.cruise.targetSpeedMps));
+    }
     this.cameraController.snapTo(this.vehicle);
     await this.audio.start();
   }
 
   private toggleAuto(): void {
     this.autopilot.enabled = !this.autopilot.enabled;
-    if (this.autopilot.enabled) this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle));
+    if (this.autopilot.enabled) {
+      this.cruise.enable();
+      this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle, this.cruise.targetSpeedMps));
+    }
+  }
+  private toggleCruise(): void {
+    if (this.autopilot.enabled || this.cruise.enabled) {
+      this.autopilot.enabled = false;
+      this.cruise.disable();
+    } else {
+      this.cruise.enable();
+    }
   }
   private toggleMute(): void { this.ui.setMuted(this.audio.toggleMute()); }
   private toggleDebug(): void {
@@ -131,6 +157,10 @@ export class Game {
     this.ui.setDebug(this.debugEnabled);
     this.world.setDebugEnabled(this.debugEnabled);
     this.atmosphere.setDebugEnabled(this.debugEnabled);
+  }
+  private toggleVehicleWireframe(): void {
+    if (!import.meta.env.DEV) return;
+    this.renderer.domElement.dataset.vehicleWireframe = this.vehicle.toggleVehicleWireframe() ? 'on' : 'off';
   }
   private reset(): void {
     this.vehicle.reset();
@@ -156,17 +186,35 @@ export class Game {
     this.cameraController.update(frameDelta, this.vehicle);
     this.atmosphere.update(this.vehicle.position);
     updateWind(time * 0.001);
-    this.audio.update(this.vehicle.speed, !this.vehicle.onRoad);
-    this.ui.update(this.vehicle.speed, this.autopilot.enabled);
+    this.audio.update(this.vehicle.speed, !this.vehicle.onRoad, this.vehicle.rpm);
+    this.ui.update(this.vehicle.speed, this.autopilot.enabled, this.cruise.state, this.vehicle.gear, this.vehicle.rpm);
     this.updateDiagnostics(frameDelta);
     this.renderer.render(this.scene, this.camera);
   };
 
   private physicsStep(dt: number): void {
     const manual = this.input.update(dt);
-    if (this.autopilot.enabled && this.input.hasManualInput()) this.autopilot.enabled = false;
-    const control = this.autopilot.enabled ? this.autopilotControl : manual;
+    if (manual.brake > 0.15) {
+      this.autopilot.enabled = false;
+      this.cruise.disable();
+    } else if (this.autopilot.enabled && Math.abs(manual.steering) > 0.15) {
+      this.autopilot.enabled = false;
+    }
+    let control: VehicleControls;
+    if (this.autopilot.enabled) {
+      this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle, this.cruise.targetSpeedMps));
+      this.cruise.accelerating = manual.throttle > 0.08;
+      if (this.cruise.accelerating) {
+        this.autopilotControl.throttle = Math.max(this.autopilotControl.throttle, manual.throttle);
+        this.autopilotControl.brake = 0;
+      }
+      control = this.autopilotControl;
+    } else {
+      control = this.cruise.update(this.vehicle, manual);
+    }
     this.vehicle.update(dt, control);
+    const backfire = this.vehicle.consumeBackfire();
+    if (backfire > 0) this.audio.triggerBackfire(backfire);
 
     if (Math.abs(this.vehicle.position.z) > CONFIG.world.floatingOriginThreshold) {
       const deltaZ = -this.vehicle.position.z;
@@ -175,7 +223,6 @@ export class Game {
       this.cameraController.shiftOrigin(deltaZ);
     }
     this.world.update(this.vehicle.roadDistance);
-    if (this.autopilot.enabled) this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle));
   }
 
   private updateDiagnostics(dt: number): void {
@@ -205,6 +252,7 @@ export class Game {
     this.renderer.domElement.dataset.vegetationInstances = stats.vegetationInstances.toString();
     this.renderer.domElement.dataset.vegetationLayout = stats.vegetationLayoutFingerprint.toString();
     this.renderer.domElement.dataset.carTriangles = this.vehicle.getVisualTriangleCount().toString();
+    this.renderer.domElement.dataset.carBodyTriangles = this.vehicle.getBodyTriangleCount().toString();
     this.renderer.domElement.dataset.sunOffset = `${(shadowState.sun.x - shadowState.target.x).toFixed(2)},${(shadowState.sun.y - shadowState.target.y).toFixed(2)},${(shadowState.sun.z - shadowState.target.z).toFixed(2)}`;
     this.renderer.domElement.dataset.shadowBounds = shadowState.bounds;
     this.renderer.domElement.dataset.worldInvariantFailures = this.worldInvariantFailures.toString();
@@ -214,6 +262,11 @@ export class Game {
     this.renderer.domElement.dataset.geometries = this.renderer.info.memory.geometries.toString();
     this.renderer.domElement.dataset.textures = this.renderer.info.memory.textures.toString();
     this.renderer.domElement.dataset.roadsideFeatures = stats.roadsideFeatures.toString();
+    this.renderer.domElement.dataset.cruiseEnabled = this.cruise.enabled ? 'true' : 'false';
+    this.renderer.domElement.dataset.cruiseTargetKph = this.cruise.targetKph.toString();
+    this.renderer.domElement.dataset.cruiseAccelerating = this.cruise.accelerating ? 'true' : 'false';
+    this.renderer.domElement.dataset.gear = this.vehicle.gear.toString();
+    this.renderer.domElement.dataset.rpm = Math.round(this.vehicle.rpm).toString();
     if (!import.meta.env.DEV || !this.debugEnabled) return;
     this.ui.updateDebug([
       `FPS ${this.smoothedFps.toFixed(0)}  SPEED ${(this.vehicle.speed * 3.6).toFixed(1)} km/h`,
@@ -224,10 +277,12 @@ export class Game {
       `ACTIVE ${stats.activeStart}..${stats.activeEnd} (${stats.chunks})  POOL ${stats.pooledChunks}`,
       `ORIGIN Z ${stats.originOffsetZ.toFixed(1)}  VEGETATION ${stats.vegetationInstances}`,
       `ROADSIDE FEATURES ${stats.roadsideFeatures}`,
+      `CRUISE ${this.cruise.enabled ? 'ON' : 'OFF'}  TARGET ${this.cruise.targetKph} km/h  ${this.cruise.accelerating ? 'BOOST' : ''}`,
+      `GEAR ${this.vehicle.gear}/6  RPM ${this.vehicle.rpm.toFixed(0)}`,
       `CAM ${this.camera.position.x.toFixed(1)}, ${this.camera.position.y.toFixed(1)}, ${this.camera.position.z.toFixed(1)}  D ${cameraDistance.toFixed(1)}`,
       `ORBIT yaw ${(cameraState.orbitYaw * 180 / Math.PI).toFixed(1)}° pitch ${(cameraState.orbitPitch * 180 / Math.PI).toFixed(1)}° d ${cameraState.orbitDistance.toFixed(1)}${cameraState.isUserOrbiting ? ' DRAG' : ''}`,
       `SUN ${shadowState.sun.x.toFixed(1)}, ${shadowState.sun.y.toFixed(1)}, ${shadowState.sun.z.toFixed(1)}  TARGET ${shadowState.target.x.toFixed(1)}, ${shadowState.target.y.toFixed(1)}, ${shadowState.target.z.toFixed(1)}`,
-      `SHADOW ${shadowState.bounds}  INSPECT ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)`,
+      `SHADOW ${shadowState.bounds}  INSPECT ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)  WIREFRAME F6`,
       `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`,
       `GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}  QUALITY ${this.quality.toUpperCase()}`,
       `CAR ${this.vehicle.getVisualTriangleCount()} TRIANGLES`

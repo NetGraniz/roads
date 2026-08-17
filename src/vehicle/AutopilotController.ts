@@ -1,5 +1,5 @@
 import { MathUtils } from 'three';
-import { CONFIG } from '../config/gameConfig';
+import { CONFIG, VEHICLE_CONFIG } from '../config/gameConfig';
 import type { RoadGenerator, RoadSample } from '../world/RoadGenerator';
 import type { Vehicle } from './Vehicle';
 import type { VehicleControls } from './VehicleControls';
@@ -15,9 +15,9 @@ export class AutopilotController {
     this.target = road.createSample(); this.mid = road.createSample(); this.far = road.createSample();
   }
 
-  update(vehicle: Vehicle): VehicleControls {
+  update(vehicle: Vehicle, requestedSpeed: number = CONFIG.autopilot.cruiseSpeed): VehicleControls {
     const speed = Math.abs(vehicle.speed);
-    const lookAhead = Math.min(35, Math.max(8, 8 + speed * 0.72));
+    const lookAhead = Math.min(120, Math.max(10, 10 + speed * 1.25));
     this.road.sample(vehicle.roadDistance + lookAhead, this.target);
     this.road.sample(vehicle.roadDistance + lookAhead * 1.7, this.mid);
     this.road.sample(vehicle.roadDistance + lookAhead * 2.5, this.far);
@@ -30,11 +30,17 @@ export class AutopilotController {
 
     const bend = Math.max(Math.abs(this.wrapAngle(this.mid.heading - vehicle.heading)), Math.abs(this.wrapAngle(this.far.heading - this.mid.heading)) * 1.4);
     const curvaturePenalty = Math.min(1, bend / 0.42);
-    const targetSpeed = CONFIG.autopilot.cruiseSpeed
-      + (CONFIG.autopilot.minimumCornerSpeed - CONFIG.autopilot.cruiseSpeed) * curvaturePenalty;
+    const cruiseSpeed = MathUtils.clamp(requestedSpeed, CONFIG.cruise.minimumKph / 3.6, CONFIG.cruise.maximumKph / 3.6);
+    const cornerSpeed = Math.min(cruiseSpeed, CONFIG.autopilot.minimumCornerSpeed);
+    const targetSpeed = cruiseSpeed + (cornerSpeed - cruiseSpeed) * curvaturePenalty;
     const error = targetSpeed - vehicle.speed;
-    this.output.throttle = error > 0.5 ? Math.min(1, 0.38 + error / 16) : 0;
-    this.output.brake = error < -1 ? Math.min(0.82, -error / 9) : 0;
+    const speedRatio = MathUtils.clamp(speed / VEHICLE_CONFIG.maxForwardSpeed, 0, 1);
+    const engineFalloff = Math.max(0.36, 1 - speedRatio * 0.55);
+    const holdThrottle = MathUtils.clamp((VEHICLE_CONFIG.rollingResistance
+      + VEHICLE_CONFIG.aerodynamicDrag * speed * speed)
+      / (VEHICLE_CONFIG.maxEngineForce * engineFalloff) + 0.025, 0.06, 0.96);
+    this.output.throttle = error > -0.35 ? Math.min(1, holdThrottle + Math.max(0, error) / 13) : 0;
+    this.output.brake = error < -0.8 ? Math.min(0.82, -error / 9) : 0;
     return this.output;
   }
 

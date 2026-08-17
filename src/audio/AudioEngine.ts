@@ -19,15 +19,53 @@ export class AudioEngine {
     return this.muted;
   }
 
-  update(speed: number, offroad: boolean): void {
+  update(speed: number, offroad: boolean, rpm = 900): void {
     if (!this.context) return;
     const now = this.context.currentTime;
     const normalized = Math.min(1, Math.abs(speed) / 38);
-    this.engineOsc?.frequency.setTargetAtTime(42 + normalized * 86, now, 0.08);
-    this.engineHarmonic?.frequency.setTargetAtTime(84 + normalized * 172, now, 0.08);
+    const normalizedRpm = Math.max(0, Math.min(1, (rpm - 900) / 5600));
+    this.engineOsc?.frequency.setTargetAtTime(42 + normalizedRpm * 112, now, 0.055);
+    this.engineHarmonic?.frequency.setTargetAtTime(84 + normalizedRpm * 224, now, 0.055);
     this.engineGain?.gain.setTargetAtTime(0.035 + normalized * 0.075, now, 0.1);
     this.tireGain?.gain.setTargetAtTime(normalized * (offroad ? 0.12 : 0.045), now, 0.12);
     this.windGain?.gain.setTargetAtTime(normalized * normalized * 0.055, now, 0.2);
+  }
+
+  triggerBackfire(intensity: number): void {
+    if (!this.context || !this.master) return;
+    const context = this.context;
+    const now = context.currentTime;
+    const strength = Math.max(0.35, Math.min(1, intensity));
+    const duration = 0.16;
+
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      const envelope = 1 - i / data.length;
+      data[i] = (Math.random() * 2 - 1) * envelope * envelope;
+    }
+    const noise = context.createBufferSource();
+    noise.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 180;
+    filter.Q.value = 0.7;
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.22 * strength, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    noise.connect(filter); filter.connect(gain); gain.connect(this.master);
+    noise.start(now); noise.stop(now + duration);
+
+    const thump = context.createOscillator();
+    const thumpGain = context.createGain();
+    thump.type = 'triangle';
+    thump.frequency.setValueAtTime(92, now);
+    thump.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+    thumpGain.gain.setValueAtTime(0.12 * strength, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+    thump.connect(thumpGain); thumpGain.connect(this.master);
+    thump.start(now); thump.stop(now + 0.14);
   }
 
   private createGraph(): void {

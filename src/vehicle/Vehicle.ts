@@ -3,6 +3,7 @@ import { CONFIG, VEHICLE_CONFIG } from '../config/gameConfig';
 import type { GroundSurface, RoadGenerator, RoadProjection, RoadSample } from '../world/RoadGenerator';
 import type { VehicleControls } from './VehicleControls';
 import { VehicleModel } from './VehicleModel';
+import { Transmission } from './Transmission';
 
 export interface VehicleState {
   position: Vector3;
@@ -29,10 +30,13 @@ export class Vehicle implements VehicleState {
   roadDistance = 0;
   lateralDistance = 0;
   currentChunkIndex = 0;
+  gear = 1;
+  rpm = 900;
   onRoad = true;
   lastSafeRoadDistance = 0;
   private readonly visualRoot = new Group();
   private readonly vehicleModel = new VehicleModel();
+  private readonly transmission = new Transmission();
   private readonly resetSample: RoadSample;
   private readonly groundSurface: GroundSurface = { height: 0, paved: false };
   private readonly forward = new Vector3();
@@ -41,6 +45,9 @@ export class Vehicle implements VehicleState {
   private safeTick = 0;
   private longitudinalAcceleration = 0;
   private reverseEngaged = false;
+  private shiftJoltTime = 0;
+  private shiftJoltDirection = 0;
+  private backfirePending = 0;
 
   constructor(private readonly road: RoadGenerator) {
     this.projection = road.createProjection();
@@ -58,17 +65,29 @@ export class Vehicle implements VehicleState {
     this.longitudinalVelocity = this.velocity.dot(this.forward);
     this.lateralVelocity = this.velocity.dot(this.right);
 
-    const speedRatio = Math.min(1, Math.abs(this.longitudinalVelocity) / 30);
-    const steerBlend = speedRatio * speedRatio * (3 - 2 * speedRatio);
-    const maxSteering = MathUtils.lerp(config.maxSteeringAngleLowSpeed, config.maxSteeringAngleHighSpeed, steerBlend);
+    const steeringFalloff = 1 / (1 + (Math.abs(this.longitudinalVelocity) / 16) ** 2);
+    const maxSteering = config.maxSteeringAngleHighSpeed
+      + (config.maxSteeringAngleLowSpeed - config.maxSteeringAngleHighSpeed) * steeringFalloff;
     const targetSteering = MathUtils.clamp(control.steering, -1, 1) * maxSteering;
     const steeringResponse = Math.abs(control.steering) < 0.001 ? config.steeringReturnResponse : config.steeringResponse;
     this.steeringAngle = MathUtils.lerp(this.steeringAngle, targetSteering, 1 - Math.exp(-steeringResponse * dt));
 
     const traction = this.onRoad ? 1 : 0.52;
     const resistance = this.onRoad ? config.rollingResistance : config.grassRollingResistance;
-    const engineFalloff = Math.max(0.08, 1 - Math.abs(this.longitudinalVelocity) / config.maxForwardSpeed * 0.82);
-    let longitudinalForce = MathUtils.clamp(control.throttle, 0, 1) * config.maxEngineForce * traction * engineFalloff;
+    const transmission = this.transmission.update(dt, Math.abs(this.longitudinalVelocity), control.throttle);
+    this.gear = transmission.gear;
+    this.rpm = transmission.rpm;
+    if (transmission.justShifted) {
+      this.shiftJoltTime = 0.3;
+      this.shiftJoltDirection = transmission.shiftDirection;
+      if (transmission.backfire) {
+        this.backfirePending = Math.max(this.backfirePending, 0.72 + control.throttle * 0.28);
+        this.vehicleModel.triggerBackfire(this.backfirePending);
+      }
+    }
+    const engineFalloff = Math.max(0.36, 1 - Math.abs(this.longitudinalVelocity) / config.maxForwardSpeed * 0.55);
+    let longitudinalForce = MathUtils.clamp(control.throttle, 0, 1) * config.maxEngineForce
+      * traction * engineFalloff * transmission.driveMultiplier;
     if (control.throttle > 0.05) this.reverseEngaged = false;
     if (control.reverse === true) this.reverseEngaged = true;
     if (control.brake > 0) {
@@ -105,7 +124,7 @@ export class Vehicle implements VehicleState {
     if (Math.abs(this.longitudinalVelocity) < 0.08) this.yawRate *= Math.exp(-12 * dt);
     this.heading += this.yawRate * dt;
 
-    const forwardLimit = config.maxForwardSpeed * 1.12;
+    const forwardLimit = config.maxForwardSpeed * 1.04;
     const reverseLimit = -config.maxReverseSpeed * 1.12;
     if (this.longitudinalVelocity > forwardLimit) this.velocity.addScaledVector(this.forward, forwardLimit - this.longitudinalVelocity);
     if (this.longitudinalVelocity < reverseLimit) this.velocity.addScaledVector(this.forward, reverseLimit - this.longitudinalVelocity);
@@ -128,14 +147,19 @@ export class Vehicle implements VehicleState {
 
     const horizontalTangent = Math.hypot(this.projection.tangent.x, this.projection.tangent.z);
     const roadPitch = this.onRoad ? Math.atan2(this.projection.tangent.y, horizontalTangent) : 0;
-    const targetPitch = roadPitch + MathUtils.clamp(this.longitudinalAcceleration * 0.007, -0.04, 0.04);
+    this.shiftJoltTime = Math.max(0, this.shiftJoltTime - dt);
+    const joltEnvelope = this.shiftJoltTime / 0.3;
+    const joltPulse = Math.sin((1 - joltEnvelope) * Math.PI) * joltEnvelope * this.shiftJoltDirection;
+    const targetPitch = roadPitch + MathUtils.clamp(this.longitudinalAcceleration * 0.007, -0.04, 0.04) - joltPulse * 0.055;
     const targetRoll = MathUtils.clamp(-this.yawRate * this.longitudinalVelocity * 0.006, -0.085, 0.085);
     this.visualRoot.rotation.x += (targetPitch - this.visualRoot.rotation.x) * (1 - Math.exp(-7 * dt));
     this.visualRoot.rotation.z += (targetRoll - this.visualRoot.rotation.z) * (1 - Math.exp(-6 * dt));
+    this.visualRoot.position.z = joltPulse * 0.11;
 
     this.wheelRotation -= this.longitudinalVelocity * dt / config.wheelRadius;
     for (const wheel of this.vehicleModel.wheels) wheel.rotation.x = this.wheelRotation;
     this.updateFrontWheelSteering();
+    this.vehicleModel.updateEffects(dt);
     this.longitudinalVelocity = this.velocity.dot(this.getForwardVector(this.forward));
     this.lateralVelocity = this.velocity.dot(this.getRightVector(this.right));
     this.speed = this.longitudinalVelocity;
@@ -154,6 +178,12 @@ export class Vehicle implements VehicleState {
     this.heading = sample.heading;
     this.speed = this.longitudinalVelocity = this.lateralVelocity = this.yawRate = this.steeringAngle = 0;
     this.reverseEngaged = false;
+    this.transmission.reset();
+    this.gear = 1;
+    this.rpm = 900;
+    this.shiftJoltTime = 0;
+    this.shiftJoltDirection = 0;
+    this.backfirePending = 0;
     this.velocity.set(0, 0, 0);
     this.roadDistance = this.lastSafeRoadDistance = safeDistance;
     this.currentChunkIndex = Math.floor(safeDistance / CONFIG.road.chunkLength);
@@ -163,6 +193,7 @@ export class Vehicle implements VehicleState {
     this.group.position.copy(this.position);
     this.group.rotation.set(0, this.heading, 0);
     this.visualRoot.rotation.set(0, 0, 0);
+    this.visualRoot.position.set(0, 0, 0);
   }
 
   placeForInspection(roadDistance: number, lateralOffset: number): void {
@@ -186,6 +217,14 @@ export class Vehicle implements VehicleState {
   getForwardVector(target: Vector3): Vector3 { return target.set(-Math.sin(this.heading), 0, -Math.cos(this.heading)); }
   getRightVector(target: Vector3): Vector3 { return target.set(Math.cos(this.heading), 0, -Math.sin(this.heading)); }
   getVisualTriangleCount(): number { return this.vehicleModel.triangleCount; }
+  getBodyTriangleCount(): number { return this.vehicleModel.bodyTriangleCount; }
+  toggleVehicleWireframe(): boolean { return this.vehicleModel.toggleWireframe(); }
+  setVehicleSilhouette(enabled: boolean): void { this.vehicleModel.setSilhouette(enabled); }
+  consumeBackfire(): number {
+    const intensity = this.backfirePending;
+    this.backfirePending = 0;
+    return intensity;
+  }
 
   private placeAtStartParking(): void {
     const sample = this.road.sample(0, this.resetSample);
@@ -225,6 +264,7 @@ export class Vehicle implements VehicleState {
 
   private updateFrontWheelSteering(): void {
     const steering = this.steeringAngle;
+    this.vehicleModel.updateSteeringWheel(steering);
     if (Math.abs(steering) < 0.0001) {
       for (const pivot of this.vehicleModel.frontPivots) pivot.rotation.y = 0;
       return;

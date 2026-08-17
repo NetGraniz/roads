@@ -6,6 +6,9 @@ export interface InputActions {
   toggleCamera: () => void;
   toggleDebug: () => void;
   toggleFreeCamera: () => void;
+  toggleVehicleWireframe: () => void;
+  toggleCruise: () => void;
+  adjustCruise: (deltaKph: number) => void;
 }
 
 const blockedKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
@@ -66,8 +69,12 @@ export class InputManager {
       if (event.code === 'KeyR') this.actions.reset();
       if (event.code === 'KeyM') this.actions.toggleMute();
       if (event.code === 'KeyC') this.actions.toggleCamera();
+      if (event.code === 'KeyV') this.actions.toggleCruise();
+      if (event.code === 'Equal' || event.code === 'NumpadAdd') this.actions.adjustCruise(5);
+      if (event.code === 'Minus' || event.code === 'NumpadSubtract') this.actions.adjustCruise(-5);
       if (event.code === 'F3') { event.preventDefault(); this.actions.toggleDebug(); }
       if (event.code === 'F4') { event.preventDefault(); this.actions.toggleFreeCamera(); }
+      if (event.code === 'F6') { event.preventDefault(); this.actions.toggleVehicleWireframe(); }
     }
     this.keys.add(event.code);
   };
