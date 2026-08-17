@@ -28,14 +28,18 @@ export class Game {
   private readonly ui: UI;
   private readonly input: InputManager;
   private readonly autopilotControl: VehicleControls = { throttle: 0, brake: 0, steering: 0 };
+  private readonly debugInspection = import.meta.env.DEV && new URLSearchParams(location.search).has('debugDistance');
   private started = false;
   private debugEnabled = false;
   private lastTime = performance.now();
   private accumulator = 0;
   private diagnosticsTimer = 0;
   private smoothedFps = 60;
+  private worldInvariantFailures = 0;
 
   constructor(root: HTMLElement) {
+    const debugDistance = Number(new URLSearchParams(location.search).get('debugDistance'));
+    if (import.meta.env.DEV && Number.isFinite(debugDistance) && debugDistance > 0) this.vehicle.reset(debugDistance);
     this.ui = new UI(root, {
       start: () => this.start(), toggleAuto: () => this.toggleAuto(), reset: () => this.reset(),
       toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle(this.vehicle),
@@ -62,7 +66,12 @@ export class Game {
       const passed = this.world.runStreamingProbe();
       this.world.update(this.vehicle.roadDistance, true);
       this.renderer.domElement.dataset.streamingProbe = passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.streamingProbeFailure = this.world.getLastProbeFailure();
       this.renderer.domElement.dataset.frameRateProbe = this.runFrameRateProbe() ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.cameraProbe = this.cameraController.runStabilityProbe() ? 'passed' : 'failed';
+      const roadGroundGap = this.world.road.getMaximumRoadGroundGap();
+      this.renderer.domElement.dataset.roadGroundGap = roadGroundGap.toFixed(3);
+      this.renderer.domElement.dataset.roadGroundProbe = roadGroundGap < 0.25 ? 'passed' : 'failed';
       const physicsResults = runVehiclePhysicsProbe();
       this.renderer.domElement.dataset.physicsProbe = Object.values(physicsResults).every(Boolean) ? 'passed' : 'failed';
       this.renderer.domElement.dataset.physicsResults = JSON.stringify(physicsResults);
@@ -98,8 +107,8 @@ export class Game {
 
   private async start(): Promise<void> {
     this.started = true;
-    this.autopilot.enabled = true;
-    this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle));
+    this.autopilot.enabled = !this.debugInspection;
+    if (this.autopilot.enabled) this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle));
     this.cameraController.snapTo(this.vehicle);
     await this.audio.start();
   }
@@ -114,6 +123,7 @@ export class Game {
     this.debugEnabled = !this.debugEnabled;
     this.ui.setDebug(this.debugEnabled);
     this.world.setDebugEnabled(this.debugEnabled);
+    this.atmosphere.setDebugEnabled(this.debugEnabled);
   }
   private reset(): void {
     this.vehicle.reset();
@@ -166,6 +176,9 @@ export class Game {
     if (this.diagnosticsTimer < 0.25) return;
     this.diagnosticsTimer = 0;
     const stats = this.world.getDebugStats();
+    const cameraState = this.cameraController.getDebugState();
+    const shadowState = this.atmosphere.getDebugState();
+    if (!this.world.hasChunk(this.vehicle.currentChunkIndex)) this.worldInvariantFailures++;
     const cameraDistance = this.camera.position.distanceTo(this.vehicle.position);
     this.renderer.domElement.dataset.progress = this.vehicle.roadDistance.toFixed(1);
     this.renderer.domElement.dataset.currentChunk = this.vehicle.currentChunkIndex.toString();
@@ -177,6 +190,21 @@ export class Game {
     this.renderer.domElement.dataset.heading = this.vehicle.heading.toFixed(5);
     this.renderer.domElement.dataset.steeringAngle = this.vehicle.steeringAngle.toFixed(5);
     this.renderer.domElement.dataset.speed = this.vehicle.speed.toFixed(3);
+    this.renderer.domElement.dataset.originOffset = stats.originOffsetZ.toFixed(2);
+    this.renderer.domElement.dataset.orbitYaw = cameraState.orbitYaw.toFixed(4);
+    this.renderer.domElement.dataset.orbitPitch = cameraState.orbitPitch.toFixed(4);
+    this.renderer.domElement.dataset.vegetationInstances = stats.vegetationInstances.toString();
+    this.renderer.domElement.dataset.vegetationLayout = stats.vegetationLayoutFingerprint.toString();
+    this.renderer.domElement.dataset.carTriangles = this.vehicle.getVisualTriangleCount().toString();
+    this.renderer.domElement.dataset.sunOffset = `${(shadowState.sun.x - shadowState.target.x).toFixed(2)},${(shadowState.sun.y - shadowState.target.y).toFixed(2)},${(shadowState.sun.z - shadowState.target.z).toFixed(2)}`;
+    this.renderer.domElement.dataset.shadowBounds = shadowState.bounds;
+    this.renderer.domElement.dataset.worldInvariantFailures = this.worldInvariantFailures.toString();
+    this.renderer.domElement.dataset.pooledChunks = stats.pooledChunks.toString();
+    this.renderer.domElement.dataset.drawCalls = this.renderer.info.render.calls.toString();
+    this.renderer.domElement.dataset.renderTriangles = this.renderer.info.render.triangles.toString();
+    this.renderer.domElement.dataset.geometries = this.renderer.info.memory.geometries.toString();
+    this.renderer.domElement.dataset.textures = this.renderer.info.memory.textures.toString();
+    this.renderer.domElement.dataset.roadsideFeatures = stats.roadsideFeatures.toString();
     if (!import.meta.env.DEV || !this.debugEnabled) return;
     this.ui.updateDebug([
       `FPS ${this.smoothedFps.toFixed(0)}  SPEED ${(this.vehicle.speed * 3.6).toFixed(1)} km/h`,
@@ -184,11 +212,16 @@ export class Game {
       `ROAD ${this.vehicle.roadDistance.toFixed(1)}  CHUNK ${this.vehicle.currentChunkIndex}`,
       `LATERAL ${this.vehicle.lateralDistance.toFixed(2)}  HEADING ${this.vehicle.heading.toFixed(3)}`,
       `STEER ${(this.vehicle.steeringAngle * 180 / Math.PI).toFixed(1)}°  YAW RATE ${this.vehicle.yawRate.toFixed(3)}`,
-      `ACTIVE ${stats.activeStart}..${stats.activeEnd} (${stats.chunks})`,
+      `ACTIVE ${stats.activeStart}..${stats.activeEnd} (${stats.chunks})  POOL ${stats.pooledChunks}`,
+      `ORIGIN Z ${stats.originOffsetZ.toFixed(1)}  VEGETATION ${stats.vegetationInstances}`,
+      `ROADSIDE FEATURES ${stats.roadsideFeatures}`,
       `CAM ${this.camera.position.x.toFixed(1)}, ${this.camera.position.y.toFixed(1)}, ${this.camera.position.z.toFixed(1)}  D ${cameraDistance.toFixed(1)}`,
-      `FREE CAMERA ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)`,
+      `ORBIT yaw ${(cameraState.orbitYaw * 180 / Math.PI).toFixed(1)}° pitch ${(cameraState.orbitPitch * 180 / Math.PI).toFixed(1)}° d ${cameraState.orbitDistance.toFixed(1)}${cameraState.isUserOrbiting ? ' DRAG' : ''}`,
+      `SUN ${shadowState.sun.x.toFixed(1)}, ${shadowState.sun.y.toFixed(1)}, ${shadowState.sun.z.toFixed(1)}  TARGET ${shadowState.target.x.toFixed(1)}, ${shadowState.target.y.toFixed(1)}, ${shadowState.target.z.toFixed(1)}`,
+      `SHADOW ${shadowState.bounds}  INSPECT ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)`,
       `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`,
-      `GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}  QUALITY ${this.quality.toUpperCase()}`
+      `GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}  QUALITY ${this.quality.toUpperCase()}`,
+      `CAR ${this.vehicle.getVisualTriangleCount()} TRIANGLES`
     ].join('\n'));
   }
 

@@ -2,14 +2,18 @@ export const CONFIG = {
   seed: 731_947,
   road: { width: 9.2, shoulderWidth: 2.3, chunkLength: 72, chunkSegments: 24 },
   world: {
-    chunksAhead: 11, chunksBehind: 4, terrainHalfWidth: 92,
+    chunksAhead: 14, chunksBehind: 5,
+    nearTerrainRadius: 88, midTerrainRadius: 280, farTerrainRadius: 820,
     floatingOriginThreshold: 1800, treeDensity: 84, rockDensity: 18,
     grassDensity: 240, fernDensity: 56, bushDensity: 40, flowerDensity: 42, forestWallDensity: 42
   },
   camera: {
     baseFov: 61, speedFovBonus: 5, positionDamping: 10, lookDamping: 9,
     yawDamping: 8, maxYawLag: 0.16,
-    teleportThreshold: 35, terrainClearance: 1.2, far: 1400
+    teleportThreshold: 35, terrainClearance: 1.2, far: 1400,
+    orbitMinPitch: -0.17, orbitMaxPitch: 0.96,
+    orbitMinDistance: 4.5, orbitMaxDistance: 12,
+    orbitAutoCenterDelay: 2.2, orbitAutoCenterDamping: 1.35
   },
   autopilot: { cruiseSpeed: 29, minimumCornerSpeed: 13 },
   physics: { fixedDt: 1 / 60, maxFrameDelta: 0.1 }
@@ -82,12 +86,13 @@ export interface GraphicsProfile {
   shadows: boolean;
   vegetationScale: number;
   fogFar: number;
+  shadowRadius: number;
 }
 
 export const GRAPHICS_PROFILES: Record<GraphicsQuality, GraphicsProfile> = {
-  low: { quality: 'low', pixelRatio: 1, shadowSize: 512, shadows: false, vegetationScale: 0.42, fogFar: 470 },
-  medium: { quality: 'medium', pixelRatio: 1.5, shadowSize: 1024, shadows: true, vegetationScale: 0.7, fogFar: 590 },
-  high: { quality: 'high', pixelRatio: 2, shadowSize: 2048, shadows: true, vegetationScale: 1, fogFar: 720 }
+  low: { quality: 'low', pixelRatio: 1, shadowSize: 512, shadows: false, vegetationScale: 0.42, fogFar: 470, shadowRadius: 48 },
+  medium: { quality: 'medium', pixelRatio: 1.5, shadowSize: 1024, shadows: true, vegetationScale: 0.7, fogFar: 590, shadowRadius: 60 },
+  high: { quality: 'high', pixelRatio: 2, shadowSize: 2048, shadows: true, vegetationScale: 1, fogFar: 720, shadowRadius: 72 }
 };
 
 export function detectGraphicsQuality(): GraphicsQuality {

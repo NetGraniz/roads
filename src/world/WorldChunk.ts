@@ -5,6 +5,7 @@ import {
 import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { hash01 } from './SeededRandom';
 import { RoadGenerator, type RoadSample } from './RoadGenerator';
+import { RoadsideFeature } from './RoadsideFeature';
 import { materials } from './WorldMaterials';
 
 const tempMatrix = new Matrix4();
@@ -24,7 +25,9 @@ function ribbonGeometry(segments: number): BufferGeometry {
   return geometry;
 }
 
-const TERRAIN_CROSS_SEGMENTS = 10;
+const NEAR_CROSS_SEGMENTS = 10;
+const MID_CROSS_SEGMENTS = 6;
+const FAR_CROSS_SEGMENTS = 5;
 
 function terrainGeometry(longSegments: number, crossSegments: number): BufferGeometry {
   const geometry = new BufferGeometry();
@@ -81,8 +84,14 @@ export class WorldChunk {
   private readonly rightShoulder = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.shoulder);
   private readonly leftVerge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.verge);
   private readonly rightVerge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.verge);
-  private readonly leftTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, TERRAIN_CROSS_SEGMENTS), materials.grass);
-  private readonly rightTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, TERRAIN_CROSS_SEGMENTS), materials.grass);
+  private readonly leftTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, NEAR_CROSS_SEGMENTS), materials.grass);
+  private readonly rightTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, NEAR_CROSS_SEGMENTS), materials.grass);
+  private readonly leftMidTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, MID_CROSS_SEGMENTS), materials.midGrass);
+  private readonly rightMidTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, MID_CROSS_SEGMENTS), materials.midGrass);
+  private readonly leftFarTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, FAR_CROSS_SEGMENTS), materials.farGrass);
+  private readonly rightFarTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, FAR_CROSS_SEGMENTS), materials.farGrass);
+  private readonly leftSkirt = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.farGrass);
+  private readonly rightSkirt = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.farGrass);
   private readonly dashes = new InstancedMesh(sharedGeometry.dash, materials.line, 12);
   private readonly leftEdge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.line);
   private readonly rightEdge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.line);
@@ -99,6 +108,7 @@ export class WorldChunk {
   private readonly posts = new InstancedMesh(sharedGeometry.post, materials.post, 18);
   private readonly sampleA: RoadSample;
   private readonly sampleB: RoadSample;
+  private readonly roadsideFeature: RoadsideFeature;
   private vegetationScale = 1;
   private shadows = true;
   index = Number.NaN;
@@ -106,9 +116,13 @@ export class WorldChunk {
   constructor(private readonly roadGenerator: RoadGenerator) {
     this.sampleA = roadGenerator.sample(0);
     this.sampleB = roadGenerator.sample(0);
-    this.group.add(this.leftTerrain, this.rightTerrain, this.leftVerge, this.rightVerge, this.leftShoulder, this.rightShoulder, this.road,
+    this.roadsideFeature = new RoadsideFeature(roadGenerator);
+    this.group.add(this.leftFarTerrain, this.rightFarTerrain, this.leftMidTerrain, this.rightMidTerrain,
+      this.leftTerrain, this.rightTerrain, this.leftSkirt, this.rightSkirt,
+      this.leftVerge, this.rightVerge, this.leftShoulder, this.rightShoulder, this.road,
       this.dashes, this.leftEdge, this.rightEdge, this.trunks, this.crownLow, this.crownMid, this.crownTop, this.forestWall,
       this.grassTufts, this.ferns, this.bushes, this.flowers, this.rocks, this.posts);
+    this.group.add(this.roadsideFeature.group);
     [this.road, this.leftShoulder, this.rightShoulder, this.leftVerge, this.rightVerge, this.leftTerrain, this.rightTerrain].forEach((mesh) => {
       mesh.receiveShadow = true;
     });
@@ -133,10 +147,11 @@ export class WorldChunk {
     this.trunks.visible = this.crownLow.visible = this.crownMid.visible = this.crownTop.visible = treeRange;
     const casts = this.shadows && near;
     this.trunks.castShadow = this.crownLow.castShadow = this.crownMid.castShadow = this.crownTop.castShadow = casts;
+    this.roadsideFeature.setLod(distanceInChunks);
   }
 
-  update(index: number): void {
-    if (index === this.index) return;
+  update(index: number, force = false): void {
+    if (!force && index === this.index) return;
     this.index = index;
     const start = index * CONFIG.road.chunkLength;
     this.updateRibbon(this.road.geometry, start, -CONFIG.road.width / 2, CONFIG.road.width / 2, 0.02);
@@ -145,18 +160,62 @@ export class WorldChunk {
     this.updateRibbon(this.rightShoulder.geometry, start, CONFIG.road.width / 2, CONFIG.road.width / 2 + gravelWidth, 0);
     this.updateRibbon(this.leftVerge.geometry, start, -CONFIG.road.width / 2 - CONFIG.road.shoulderWidth, -CONFIG.road.width / 2 - gravelWidth, -0.015, true);
     this.updateRibbon(this.rightVerge.geometry, start, CONFIG.road.width / 2 + gravelWidth, CONFIG.road.width / 2 + CONFIG.road.shoulderWidth, -0.015, true);
-    this.updateTerrain(this.leftTerrain.geometry, start, -CONFIG.world.terrainHalfWidth, -CONFIG.road.width / 2 - CONFIG.road.shoulderWidth);
-    this.updateTerrain(this.rightTerrain.geometry, start, CONFIG.road.width / 2 + CONFIG.road.shoulderWidth, CONFIG.world.terrainHalfWidth);
+    const verge = CONFIG.road.width / 2 + CONFIG.road.shoulderWidth;
+    this.updateTerrain(this.leftTerrain.geometry, start, -CONFIG.world.nearTerrainRadius, -verge, NEAR_CROSS_SEGMENTS);
+    this.updateTerrain(this.rightTerrain.geometry, start, verge, CONFIG.world.nearTerrainRadius, NEAR_CROSS_SEGMENTS);
+    this.updateTerrain(this.leftMidTerrain.geometry, start, -CONFIG.world.midTerrainRadius, -CONFIG.world.nearTerrainRadius, MID_CROSS_SEGMENTS);
+    this.updateTerrain(this.rightMidTerrain.geometry, start, CONFIG.world.nearTerrainRadius, CONFIG.world.midTerrainRadius, MID_CROSS_SEGMENTS);
+    this.updateTerrain(this.leftFarTerrain.geometry, start, -CONFIG.world.farTerrainRadius, -CONFIG.world.midTerrainRadius, FAR_CROSS_SEGMENTS);
+    this.updateTerrain(this.rightFarTerrain.geometry, start, CONFIG.world.midTerrainRadius, CONFIG.world.farTerrainRadius, FAR_CROSS_SEGMENTS);
+    this.updateSkirt(this.leftSkirt.geometry, start, -CONFIG.world.farTerrainRadius);
+    this.updateSkirt(this.rightSkirt.geometry, start, CONFIG.world.farTerrainRadius);
     this.updateMarkings(start);
+    this.roadsideFeature.update(index, start);
     this.updateScenery(start);
   }
 
   getBounds(target: Box3): Box3 {
     target.makeEmpty();
-    for (const mesh of [this.leftTerrain, this.rightTerrain, this.leftVerge, this.rightVerge, this.leftShoulder, this.rightShoulder, this.road]) {
+    for (const mesh of [this.leftFarTerrain, this.rightFarTerrain, this.leftMidTerrain, this.rightMidTerrain,
+      this.leftTerrain, this.rightTerrain, this.leftSkirt, this.rightSkirt,
+      this.leftVerge, this.rightVerge, this.leftShoulder, this.rightShoulder, this.road]) {
       if (mesh.geometry.boundingBox) target.union(mesh.geometry.boundingBox);
     }
     return target;
+  }
+
+  getVegetationInstanceCount(): number {
+    return this.trunks.count + this.crownLow.count + this.crownMid.count + this.crownTop.count +
+      this.forestWall.count + this.grassTufts.count + this.ferns.count + this.bushes.count +
+      this.flowers.count + this.rocks.count;
+  }
+
+  getRoadsideFeatureCount(): number { return this.roadsideFeature.getCount(); }
+
+  getVegetationLogicalPositions(): number[] {
+    const positions: number[] = [];
+    const originZ = this.roadGenerator.getOriginOffsetZ();
+    for (const mesh of [this.trunks, this.forestWall, this.bushes, this.rocks]) {
+      const count = Math.min(mesh.count, 5);
+      for (let i = 0; i < count; i++) {
+        mesh.getMatrixAt(i, tempMatrix);
+        positions.push(tempMatrix.elements[12], tempMatrix.elements[14] - originZ);
+      }
+    }
+    return positions;
+  }
+
+  getVegetationDebugCoordinates(): string {
+    this.bushes.getMatrixAt(0, tempMatrix);
+    return `${tempMatrix.elements[12].toFixed(3)},${tempMatrix.elements[14].toFixed(3)},origin=${this.roadGenerator.getOriginOffsetZ().toFixed(3)}`;
+  }
+
+  dispose(): void {
+    for (const mesh of [this.road, this.leftShoulder, this.rightShoulder, this.leftVerge, this.rightVerge,
+      this.leftTerrain, this.rightTerrain, this.leftMidTerrain, this.rightMidTerrain,
+      this.leftFarTerrain, this.rightFarTerrain, this.leftSkirt, this.rightSkirt,
+      this.leftEdge, this.rightEdge]) mesh.geometry.dispose();
+    this.roadsideFeature.dispose();
   }
 
   private updateRibbon(geometry: BufferGeometry, start: number, left: number, right: number, lift: number, terrain = false): void {
@@ -187,17 +246,17 @@ export class WorldChunk {
     }
   }
 
-  private updateTerrain(geometry: BufferGeometry, start: number, left: number, right: number): void {
+  private updateTerrain(geometry: BufferGeometry, start: number, left: number, right: number, crossSegments: number): void {
     const positions = geometry.getAttribute('position') as BufferAttribute;
-    const row = TERRAIN_CROSS_SEGMENTS + 1;
+    const row = crossSegments + 1;
     for (let longitudinal = 0; longitudinal <= CONFIG.road.chunkSegments; longitudinal++) {
       const s = start + longitudinal / CONFIG.road.chunkSegments * CONFIG.road.chunkLength;
       const sample = this.roadGenerator.sample(s, this.sampleA);
-      for (let cross = 0; cross <= TERRAIN_CROSS_SEGMENTS; cross++) {
-        const offset = left + (right - left) * cross / TERRAIN_CROSS_SEGMENTS;
+      for (let cross = 0; cross <= crossSegments; cross++) {
+        const offset = left + (right - left) * cross / crossSegments;
         const x = sample.position.x + sample.right.x * offset;
         const z = sample.position.z + sample.right.z * offset;
-        positions.setXYZ(longitudinal * row + cross, x, this.roadGenerator.terrainHeight(x, z) - 0.04, z);
+        positions.setXYZ(longitudinal * row + cross, x, this.roadGenerator.terrainHeight(x, z) - 0.015, z);
       }
     }
     positions.needsUpdate = true;
@@ -219,6 +278,23 @@ export class WorldChunk {
       colors.setXYZ(i, color.r, color.g, color.b);
     }
     colors.needsUpdate = true;
+  }
+
+  private updateSkirt(geometry: BufferGeometry, start: number, lateral: number): void {
+    const positions = geometry.getAttribute('position') as BufferAttribute;
+    for (let i = 0; i <= CONFIG.road.chunkSegments; i++) {
+      const s = start + i / CONFIG.road.chunkSegments * CONFIG.road.chunkLength;
+      const sample = this.roadGenerator.sample(s, this.sampleA);
+      const x = sample.position.x + sample.right.x * lateral;
+      const z = sample.position.z + sample.right.z * lateral;
+      const top = this.roadGenerator.terrainHeight(x, z);
+      positions.setXYZ(i * 2, x, top, z);
+      positions.setXYZ(i * 2 + 1, x, top - 28, z);
+    }
+    positions.needsUpdate = true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
   }
 
   private setRoadInstance(mesh: InstancedMesh, i: number, s: number, lateral: number, scale: Vector3): void {
@@ -255,7 +331,8 @@ export class WorldChunk {
       const s = start + hash01(this.roadGenerator.seed, this.index, i * 5) * CONFIG.road.chunkLength;
       const side = hash01(this.roadGenerator.seed, this.index, i * 5 + 1) > 0.5 ? 1 : -1;
       const zone = hash01(this.roadGenerator.seed + 17, this.index, i);
-      const lateral = side * (zone < 0.22 ? 7.5 + zone * 18 : 11.5 + hash01(this.roadGenerator.seed, this.index, i * 5 + 2) * 50);
+      let lateral = side * (zone < 0.22 ? 7.5 + zone * 18 : 11.5 + hash01(this.roadGenerator.seed, this.index, i * 5 + 2) * 50);
+      lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
       const sample = this.roadGenerator.sample(s, this.sampleA);
       tempPosition.copy(sample.position).addScaledVector(sample.right, lateral);
       tempPosition.y = this.roadGenerator.terrainHeight(tempPosition.x, tempPosition.z);
@@ -275,16 +352,17 @@ export class WorldChunk {
       }
     }
     for (let i = 0; i < wallCount; i++) this.placeForestWall(i, start);
-    for (let i = 0; i < grassCount; i++) this.placePlant(this.grassTufts, i, start, 4.9, 10.5, 0.24, 0.8, 0.68, 0.34, 0.26);
-    for (let i = 0; i < fernCount; i++) this.placePlant(this.ferns, i, start, 6.1, 14, 0.18, 0.72, 0.65, 0.32, 0.25);
-    for (let i = 0; i < bushCount; i++) this.placePlant(this.bushes, i, start, 8.5, 23, 0.55, 1.35, 1.1, 0.31, 0.24);
-    for (let i = 0; i < flowerCount; i++) this.placePlant(this.flowers, i, start, 5.1, 8.8, 0.52, 0.18, 0.8, i % 3 === 0 ? 0.14 : 0.12, 0.78);
+    for (let i = 0; i < grassCount; i++) this.placePlant(this.grassTufts, 31, i, start, 4.9, 10.5, 0.24, 0.8, 0.68, 0.34, 0.26);
+    for (let i = 0; i < fernCount; i++) this.placePlant(this.ferns, 47, i, start, 6.1, 14, 0.18, 0.72, 0.65, 0.32, 0.25);
+    for (let i = 0; i < bushCount; i++) this.placePlant(this.bushes, 61, i, start, 8.5, 23, 0.55, 1.35, 1.1, 0.31, 0.24);
+    for (let i = 0; i < flowerCount; i++) this.placePlant(this.flowers, 79, i, start, 5.1, 8.8, 0.52, 0.18, 0.8, i % 3 === 0 ? 0.14 : 0.12, 0.78);
     const rockCount = Math.max(5, Math.round(CONFIG.world.rockDensity * this.vegetationScale));
     this.rocks.count = rockCount;
     for (let i = 0; i < rockCount; i++) {
       const s = start + hash01(this.roadGenerator.seed + 4, this.index, i * 3) * CONFIG.road.chunkLength;
       const side = hash01(this.roadGenerator.seed + 4, this.index, i * 3 + 1) > 0.5 ? 1 : -1;
-      const lateral = side * (9 + hash01(this.roadGenerator.seed + 4, this.index, i * 3 + 2) * 72);
+      let lateral = side * (9 + hash01(this.roadGenerator.seed + 4, this.index, i * 3 + 2) * 72);
+      lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
       const sample = this.roadGenerator.sample(s, this.sampleA);
       tempPosition.copy(sample.position).addScaledVector(sample.right, lateral);
       tempPosition.y = this.roadGenerator.terrainHeight(tempPosition.x, tempPosition.z) + 0.35;
@@ -308,12 +386,13 @@ export class WorldChunk {
     }
   }
 
-  private placePlant(mesh: InstancedMesh, i: number, start: number, minLateral: number, maxLateral: number,
+  private placePlant(mesh: InstancedMesh, typeSalt: number, i: number, start: number, minLateral: number, maxLateral: number,
     yOffset: number, baseScale: number, width: number, hue: number, lightness: number): void {
-    const key = 300 + i * 7 + mesh.id;
+    const key = 300 + typeSalt * 997 + i * 7;
     const s = start + hash01(this.roadGenerator.seed + key, this.index, 0) * CONFIG.road.chunkLength;
     const side = hash01(this.roadGenerator.seed + key, this.index, 1) > 0.5 ? 1 : -1;
-    const lateral = side * (minLateral + hash01(this.roadGenerator.seed + key, this.index, 2) * (maxLateral - minLateral));
+    let lateral = side * (minLateral + hash01(this.roadGenerator.seed + key, this.index, 2) * (maxLateral - minLateral));
+    lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
     const sample = this.roadGenerator.sample(s, this.sampleA);
     tempPosition.copy(sample.position).addScaledVector(sample.right, lateral);
     tempPosition.y = this.roadGenerator.terrainHeight(tempPosition.x, tempPosition.z) + yOffset;
@@ -328,7 +407,11 @@ export class WorldChunk {
   private placeForestWall(i: number, start: number): void {
     const s = start + hash01(this.roadGenerator.seed + 210, this.index, i * 3) * CONFIG.road.chunkLength;
     const side = i % 2 === 0 ? 1 : -1;
-    const lateral = side * (28 + hash01(this.roadGenerator.seed + 211, this.index, i) * 48);
+    const band = hash01(this.roadGenerator.seed + 215, this.index, i);
+    let lateral = side * (band < 0.62
+      ? 34 + hash01(this.roadGenerator.seed + 211, this.index, i) * 92
+      : 150 + hash01(this.roadGenerator.seed + 216, this.index, i) * 360);
+    lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
     const sample = this.roadGenerator.sample(s, this.sampleA);
     tempPosition.copy(sample.position).addScaledVector(sample.right, lateral);
     const size = 0.95 + hash01(this.roadGenerator.seed + 212, this.index, i) * 1.15;

@@ -50,7 +50,7 @@ export class UI {
             <p>Дорога без финиша. Езжайте в своём ритме или доверьте путь автопилоту.</p>
             <div class="controls-copy">${IS_COARSE_POINTER
               ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа</span>'
-              : '<b>WASD / стрелки — управление</b><span>P — автопилот · R — reset · M — звук · C — камера</span>'}</div>
+              : '<b>WASD / стрелки — управление</b><span>Мышь — обзор · колесо — дистанция · P — автопилот · C — камера</span>'}</div>
             <button id="start" class="start-button">START DRIVE <span>→</span></button>
             <small>Звук создаётся в браузере. Игра не отправляет данные.</small>
           </div>

@@ -80,11 +80,30 @@ export class RoadGenerator {
     const roadX = this.x(s);
     const base = this.height(s);
     const distance = Math.abs(x - roadX);
-    const blend = Math.min(1, Math.max(0, (distance - CONFIG.road.width * 0.7) / 18));
+    const groundedRoadEdge = CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth;
+    const blend = Math.min(1, Math.max(0, (distance - groundedRoadEdge) / 18));
     const logicalZ = renderZ - this.originOffsetZ;
     const hills = 4.2 * Math.sin(x * 0.031 + logicalZ * 0.012 + this.phases[3])
       + 2.4 * Math.sin(x * 0.073 - logicalZ * 0.019 + this.phases[4]);
-    return base - 0.32 + hills * blend;
+    return base - 0.02 + hills * blend;
+  }
+
+  getMaximumRoadGroundGap(maxDistance = 10_000): number {
+    const sample = this.createSample();
+    const offsets = [0, -CONFIG.road.width * 0.5, CONFIG.road.width * 0.5,
+      -CONFIG.road.width * 0.5 - CONFIG.road.shoulderWidth,
+      CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth];
+    let maximum = 0;
+    for (let distance = 0; distance <= maxDistance; distance += 41) {
+      this.sample(distance, sample);
+      for (const offset of offsets) {
+        const x = sample.position.x + sample.right.x * offset;
+        const z = sample.position.z + sample.right.z * offset;
+        const roadSurface = sample.position.y + (Math.abs(offset) <= CONFIG.road.width * 0.5 ? 0.02 : 0);
+        maximum = Math.max(maximum, Math.abs(roadSurface - this.terrainHeight(x, z)));
+      }
+    }
+    return maximum;
   }
 
   shiftOrigin(deltaZ: number): void { this.originOffsetZ += deltaZ; }

@@ -2,7 +2,7 @@
 
 Quiet Mile is an original open-source 3D browser game about an unhurried, endless drive through a procedurally generated landscape. There are no races, scores, missions, ads, analytics, cookies, API keys, or network requests during play.
 
-The road, terrain, car, vegetation, rocks, road markings, and sound are created in code. The project does not contain downloaded media assets.
+The road, terrain, car, vegetation, rocks, road markings, roadside architecture, and sound are created in code. The project does not contain downloaded media assets. Each drive begins at a small parking overlook, while rare deterministic fuel stops and rest shelters appear farther along the road.
 
 ![Quiet Mile gameplay](preview.png)
 
@@ -37,8 +37,10 @@ Desktop:
 - `R` — return to the nearest road point
 - `M` — mute or unmute procedural audio
 - `C` — switch between chase and near-hood cameras
+- hold the left mouse button and drag — orbit around the car
+- mouse wheel — adjust chase distance
 - `F3` — toggle diagnostics and chunk bounds in development builds
-- `F4` — toggle the development-only orbit camera; drag to rotate and use the wheel to zoom
+- `F4` — cycle development inspection views at 90° and 180°
 
 On touch devices, the game displays a wide steering surface on the left and large throttle/brake controls on the right, plus **AUTO** and **RESET** buttons. Landscape orientation is recommended but portrait remains usable.
 
@@ -54,13 +56,17 @@ The HUD offers three quality profiles. **LOW** reduces pixel density, shadows, v
 
 The centerline is a deterministic, smooth mathematical curve based on one seed. Its logical Z coordinate always advances, which prevents self-intersections; low-frequency components create gradual corners and elevation changes. Every seed reproduces the same drive. A local closest-road projection tracks road distance, chunk index, and lateral offset independently from render coordinates.
 
-The visible world is a fixed pool of road/terrain chunks indexed by vehicle road progress, never camera position. Four chunks behind and eleven ahead remain active. As the car advances, pooled chunks are regenerated in place and their geometry and instance bounds are recalculated. A floating render origin keeps the car near zero while logical road distance continues indefinitely. The scene therefore keeps a constant number of meshes, instanced objects, geometries, and materials during an endless drive.
+The visible world is a transactional pool of road/terrain chunks keyed by vehicle road progress, never camera position. Five chunks behind and fourteen ahead form the steady safety range. Missing chunks are completed before distant chunks enter the pool, so the vehicle chunk cannot disappear between generation and rendering. Geometry, normals, bounding boxes, bounding spheres, and instance bounds are recalculated whenever a pooled chunk changes logical index or the floating origin shifts.
+
+The terrain profile is anchored to the road surface across the full shoulder width, preventing the carriageway from floating above the landscape. The permanent starting parking area moves with the same floating origin as the streamed world. Fuel stops and picnic shelters use seed-derived placement and reuse each chunk's object container, so their appearance remains reproducible without growing the active world.
+
+Landscape detail is split into near (88 m), mid (280 m), and far (820 m) zones. The far geometry extends beyond the 720 m maximum fog horizon and ends in lowered skirts, preventing a side or rear orbit view from exposing the physical terrain edge. A floating render origin keeps the car near zero while logical road distance continues indefinitely.
 
 ## Architecture
 
 - `src/game` — main loop, renderer, scene, resize handling, damped cameras
 - `src/world` — deterministic road function, chunk pool, terrain and scenery generation
-- `src/vehicle` — procedural car model, lightweight vehicle dynamics, autopilot
+- `src/vehicle` — original lofted muscle-coupe model, lightweight vehicle dynamics, autopilot
 - `src/input` — keyboard and Pointer Events input
 - `src/audio` — synthesized engine, tire, and wind layers
 - `src/ui` — start screen and responsive HUD
@@ -68,7 +74,9 @@ The visible world is a fixed pool of road/terrain chunks indexed by vehicle road
 
 Physics run at a fixed 60 Hz. The car owns its world-space velocity and physical heading; local `-Z` is the only forward direction and local `+X` is right. A dynamic bicycle-style steering model derives yaw rate from wheelbase, real steering angle, and longitudinal speed. World velocity is decomposed into longitudinal and lateral components, with gradual tire grip preserving a small natural slip angle. Engine force, separate braking, rolling resistance, aerodynamic drag, reverse, speed-sensitive steering, and increased off-road resistance are integrated in meters and seconds.
 
-The camera consumes vehicle state only after each physics update and never feeds orientation or direction back into movement. The F4 orbit camera is an explicit development test of that boundary. Autopilot produces the same throttle, brake, and steering interface as keyboard and touch input; it never writes vehicle position or heading. Three damped gameplay cameras remain available: chase, close chase, and hood.
+The camera consumes vehicle state only after each physics update and never feeds orientation or direction back into movement. Mouse/touch orbit is stored as an angle relative to vehicle heading; it supports a full horizontal turn, constrained pitch, 4.5–12 m zoom, terrain clearance, and delayed frame-rate-independent auto-centering while driving. Autopilot produces the same throttle, brake, and steering interface as keyboard and touch input; it never writes vehicle position or heading. Three damped gameplay cameras remain available: chase, close chase, and hood.
+
+The code-generated coupe uses shaped loft geometry rather than a box body. It includes a long hood, distinct fascias, an original grille, four round headlights, separate glass, a basic visible interior, wheel-arch cavities, detailed tyres, rims, spokes, brake discs, calipers, and dual exhausts. No downloaded model, marque, badge, or trademark element is used.
 
 For a constant-pool sanity check in development, press `F3` or run `window.__quietMileDiagnostics()` in DevTools before and after a long drive. The overlay reports FPS, draw calls, triangles, geometries, and textures; resource counts remain unchanged as chunks stream.
 

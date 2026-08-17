@@ -42,6 +42,8 @@ export const materials = {
   shoulder: new MeshStandardMaterial({ color: 0x827b69, roughness: 1 }),
   verge: new MeshStandardMaterial({ color: 0x8a9d72, roughness: 1, vertexColors: true }),
   grass: proceduralStandard(0x789b66, 1, 'terrain'),
+  midGrass: proceduralStandard(0x6f9060, 1, 'terrain'),
+  farGrass: proceduralStandard(0x657f58, 1, 'terrain'),
   line: new MeshStandardMaterial({ color: 0xdedccf, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
   trunk: new MeshStandardMaterial({ color: 0xffffff, roughness: 1, vertexColors: true }),
   leaves: addWind(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, vertexColors: true, emissive: 0x183d28, emissiveIntensity: 0.42 }), 0.055),

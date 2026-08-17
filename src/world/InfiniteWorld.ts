@@ -1,37 +1,40 @@
 import { Box3, Box3Helper, Group } from 'three';
 import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { RoadGenerator } from './RoadGenerator';
+import { StartArea } from './StartArea';
 import { WorldChunk } from './WorldChunk';
 
 export interface WorldDebugStats {
   chunks: number;
+  pooledChunks: number;
   sceneObjects: number;
   currentChunk: number;
   activeStart: number;
   activeEnd: number;
+  originOffsetZ: number;
+  vegetationInstances: number;
+  vegetationLayoutFingerprint: number;
+  roadsideFeatures: number;
 }
 
+/** Transactional streaming keyed by stable logical chunk indices. */
 export class InfiniteWorld {
   readonly group = new Group();
   readonly road = new RoadGenerator();
-  private readonly chunks: WorldChunk[] = [];
+  private readonly startArea = new StartArea(this.road);
+  private readonly activeChunks = new Map<number, WorldChunk>();
+  private readonly pool: WorldChunk[] = [];
   private readonly debugGroup = new Group();
-  private readonly debugHelpers: Box3Helper[] = [];
+  private readonly debugHelpers = new Map<number, Box3Helper>();
   private centerChunk = Number.NaN;
+  private activeStart = 0;
+  private activeEnd = 0;
   private debugEnabled = false;
+  private profile: GraphicsProfile | null = null;
+  private lastProbeFailure = '';
 
   constructor() {
-    const count = CONFIG.world.chunksAhead + CONFIG.world.chunksBehind + 1;
-    for (let i = 0; i < count; i++) {
-      const chunk = new WorldChunk(this.road);
-      this.chunks.push(chunk);
-      this.group.add(chunk.group);
-      const helper = new Box3Helper(new Box3(), i === CONFIG.world.chunksBehind ? 0xffe16b : 0x74d9e6);
-      helper.visible = false;
-      this.debugHelpers.push(helper);
-      this.debugGroup.add(helper);
-    }
-    this.group.add(this.debugGroup);
+    this.group.add(this.startArea.group, this.debugGroup);
     this.update(0, true);
   }
 
@@ -39,58 +42,165 @@ export class InfiniteWorld {
     const current = Math.max(0, Math.floor(roadDistance / CONFIG.road.chunkLength));
     if (!force && current === this.centerChunk) return;
     this.centerChunk = current;
-    const start = current - CONFIG.world.chunksBehind;
-    for (let i = 0; i < this.chunks.length; i++) {
-      const chunkIndex = start + i;
-      this.chunks[i].update(chunkIndex);
-      this.chunks[i].setLod(Math.abs(chunkIndex - current));
-    }
-    if (import.meta.env.DEV && !this.hasChunk(current)) console.error('Invariant failed: vehicle chunk is not active', current);
+    this.activeStart = Math.max(0, current - CONFIG.world.chunksBehind);
+    this.activeEnd = current + CONFIG.world.chunksAhead;
+
+    // Transaction phase 1: complete the safety range before releasing anything.
+    this.ensureRequiredChunks(this.activeStart, this.activeEnd, force);
+    this.assertVehicleChunk(current);
+    // Transaction phase 2: now far chunks may enter the pool.
+    this.releaseFarChunks(this.activeStart, this.activeEnd, current);
+    this.updateLods(current);
+    this.assertVehicleChunk(current);
     if (this.debugEnabled) this.updateDebugBounds();
   }
 
   shiftOrigin(deltaZ: number, roadDistance: number): void {
     this.road.shiftOrigin(deltaZ);
+    this.startArea.shiftOrigin(deltaZ);
+    // Logical indices do not change, but every render-space vertex and instance does.
     this.update(roadDistance, true);
   }
 
   setQuality(profile: GraphicsProfile): void {
-    for (const chunk of this.chunks) chunk.setQuality(profile);
-    this.update(this.centerChunk * CONFIG.road.chunkLength, true);
+    this.profile = profile;
+    for (const chunk of this.activeChunks.values()) chunk.setQuality(profile);
+    for (const chunk of this.pool) chunk.setQuality(profile);
+    if (Number.isFinite(this.centerChunk)) this.update(this.centerChunk * CONFIG.road.chunkLength, true);
   }
 
-  hasChunk(index: number): boolean { return this.chunks.some((chunk) => chunk.index === index); }
+  hasChunk(index: number): boolean { return this.activeChunks.has(index); }
 
   setDebugEnabled(enabled: boolean): void {
     this.debugEnabled = enabled;
-    for (const helper of this.debugHelpers) helper.visible = enabled;
+    this.debugGroup.visible = enabled;
     if (enabled) this.updateDebugBounds();
   }
 
-  runStreamingProbe(maxDistance = 50_000): boolean {
-    const expected = this.chunks.length;
-    for (let distance = 0; distance <= maxDistance; distance += CONFIG.road.chunkLength * 3.25) {
-      this.update(distance, true);
+  runStreamingProbe(maxDistance = 55_000): boolean {
+    const initialOrigin = this.road.getOriginOffsetZ();
+    let passed = true;
+    this.lastProbeFailure = '';
+    const vegetationPositions = new Map<number, number[]>();
+    const vegetationCoordinates = new Map<number, string>();
+    for (let distance = 0; distance <= maxDistance; distance += CONFIG.road.chunkLength * 0.85) {
+      this.update(distance);
       const current = Math.floor(distance / CONFIG.road.chunkLength);
-      if (this.chunks.length !== expected || !this.hasChunk(current)) return false;
+      if (!this.hasChunk(current) || this.activeChunks.size < CONFIG.world.chunksAhead + 1) {
+        this.lastProbeFailure = `chunk-range@${current}`; passed = false; break;
+      }
+      for (const [index, chunk] of this.activeChunks) {
+        const positions = chunk.getVegetationLogicalPositions();
+        const previous = vegetationPositions.get(index);
+        const jumped = previous !== undefined && previous.some((value, i) => Math.abs(value - positions[i]) > 0.08);
+        if (jumped) {
+          this.lastProbeFailure = `vegetation@${index}:${vegetationCoordinates.get(index)}->${chunk.getVegetationDebugCoordinates()}`; passed = false; break;
+        }
+        vegetationPositions.set(index, positions);
+        vegetationCoordinates.set(index, chunk.getVegetationDebugCoordinates());
+      }
+      if (!passed) break;
+      if (distance > 0 && Math.floor(distance / CONFIG.world.floatingOriginThreshold) >
+        Math.floor((distance - CONFIG.road.chunkLength) / CONFIG.world.floatingOriginThreshold)) {
+        this.road.shiftOrigin(137.25);
+        for (const [index, chunk] of this.activeChunks) chunk.update(index, true);
+        if (!this.hasChunk(current)) { this.lastProbeFailure = `origin-shift@${current}`; passed = false; break; }
+      }
     }
+    this.road.shiftOrigin(initialOrigin - this.road.getOriginOffsetZ());
+    for (const [index, chunk] of this.activeChunks) chunk.update(index, true);
     this.update(0, true);
-    return true;
+    return passed && this.hasChunk(0);
   }
 
+  getLastProbeFailure(): string { return this.lastProbeFailure; }
+
   getDebugStats(): WorldDebugStats {
-    let count = 0;
-    this.group.traverse(() => count++);
+    let sceneObjects = 0;
+    let vegetationInstances = 0;
+    let vegetationLayoutFingerprint = 2166136261;
+    let roadsideFeatures = 0;
+    this.group.traverse(() => sceneObjects++);
+    for (const [index, chunk] of [...this.activeChunks].sort((a, b) => a[0] - b[0])) {
+      vegetationInstances += chunk.getVegetationInstanceCount();
+      roadsideFeatures += chunk.getRoadsideFeatureCount();
+      vegetationLayoutFingerprint ^= index;
+      vegetationLayoutFingerprint = Math.imul(vegetationLayoutFingerprint, 16777619);
+      for (const value of chunk.getVegetationLogicalPositions()) {
+        vegetationLayoutFingerprint ^= Math.round(value * 10);
+        vegetationLayoutFingerprint = Math.imul(vegetationLayoutFingerprint, 16777619);
+      }
+    }
     return {
-      chunks: this.chunks.length,
-      sceneObjects: count,
+      chunks: this.activeChunks.size,
+      pooledChunks: this.pool.length,
+      sceneObjects,
       currentChunk: this.centerChunk,
-      activeStart: this.centerChunk - CONFIG.world.chunksBehind,
-      activeEnd: this.centerChunk + CONFIG.world.chunksAhead
+      activeStart: this.activeStart,
+      activeEnd: this.activeEnd,
+      originOffsetZ: this.road.getOriginOffsetZ(),
+      vegetationInstances,
+      vegetationLayoutFingerprint: vegetationLayoutFingerprint >>> 0,
+      roadsideFeatures
     };
   }
 
+  private ensureRequiredChunks(start: number, end: number, force: boolean): void {
+    for (let index = start; index <= end; index++) {
+      let chunk = this.activeChunks.get(index);
+      if (!chunk) {
+        chunk = this.acquireChunk();
+        chunk.update(index, true);
+        this.activeChunks.set(index, chunk);
+        this.group.add(chunk.group);
+      } else if (force) {
+        chunk.update(index, true);
+      }
+    }
+  }
+
+  private releaseFarChunks(start: number, end: number, current: number): void {
+    for (const [index, chunk] of [...this.activeChunks]) {
+      if (index >= start && index <= end) continue;
+      if (index === current) {
+        if (import.meta.env.DEV) console.error('CRITICAL: refused to release vehicle chunk', current);
+        continue;
+      }
+      this.activeChunks.delete(index);
+      this.group.remove(chunk.group);
+      chunk.group.visible = false;
+      if (this.pool.length < 2) this.pool.push(chunk);
+      else chunk.dispose();
+      const helper = this.debugHelpers.get(index);
+      if (helper) { this.debugGroup.remove(helper); this.debugHelpers.delete(index); }
+    }
+  }
+
+  private acquireChunk(): WorldChunk {
+    const chunk = this.pool.pop() ?? new WorldChunk(this.road);
+    chunk.group.visible = true;
+    if (this.profile) chunk.setQuality(this.profile);
+    return chunk;
+  }
+
+  private updateLods(current: number): void {
+    for (const [index, chunk] of this.activeChunks) chunk.setLod(Math.abs(index - current));
+  }
+
+  private assertVehicleChunk(current: number): void {
+    if (import.meta.env.DEV && !this.activeChunks.has(current)) console.error('CRITICAL: vehicle chunk missing', current);
+  }
+
   private updateDebugBounds(): void {
-    for (let i = 0; i < this.chunks.length; i++) this.chunks[i].getBounds(this.debugHelpers[i].box);
+    for (const [index, chunk] of this.activeChunks) {
+      let helper = this.debugHelpers.get(index);
+      if (!helper) {
+        helper = new Box3Helper(new Box3(), index === this.centerChunk ? 0xffe16b : 0x74d9e6);
+        this.debugHelpers.set(index, helper);
+        this.debugGroup.add(helper);
+      }
+      chunk.getBounds(helper.box);
+      helper.visible = true;
+    }
   }
 }
