@@ -2,6 +2,7 @@ import { Box3, Box3Helper, Group } from 'three';
 import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { RoadGenerator } from './RoadGenerator';
 import { StartArea } from './StartArea';
+import { vegetationAssetManager } from './VegetationAssetManager';
 import { WorldChunk } from './WorldChunk';
 
 export interface WorldDebugStats {
@@ -177,7 +178,7 @@ export class InfiniteWorld {
   }
 
   private acquireChunk(): WorldChunk {
-    const chunk = this.pool.pop() ?? new WorldChunk(this.road);
+    const chunk = this.pool.pop() ?? new WorldChunk(this.road, vegetationAssetManager);
     chunk.group.visible = true;
     if (this.profile) chunk.setQuality(this.profile);
     return chunk;

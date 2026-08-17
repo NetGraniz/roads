@@ -1,11 +1,13 @@
 import {
-  Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry,
+  Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color,
   Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3
 } from 'three';
 import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { hash01 } from './SeededRandom';
 import { RoadGenerator, type RoadSample } from './RoadGenerator';
 import { RoadsideFeature } from './RoadsideFeature';
+import type { VegetationAssetManager } from './VegetationAssetManager';
+import { VegetationChunkRenderer } from './VegetationChunkRenderer';
 import { materials } from './WorldMaterials';
 
 const tempMatrix = new Matrix4();
@@ -47,32 +49,8 @@ function terrainGeometry(longSegments: number, crossSegments: number): BufferGeo
   return geometry;
 }
 
-function irregularConeGeometry(radius: number, height: number, segments: number, phase: number): BufferGeometry {
-  const geometry = new ConeGeometry(radius, height, segments, 3);
-  const positions = geometry.getAttribute('position') as BufferAttribute;
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i), z = positions.getZ(i);
-    const angle = Math.atan2(z, x);
-    const variation = 1 + Math.sin(angle * 3 + phase) * 0.08 + Math.sin(angle * 5 - phase) * 0.045;
-    positions.setX(i, x * variation);
-    positions.setZ(i, z * variation);
-  }
-  positions.needsUpdate = true;
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
 const sharedGeometry = {
   dash: new BoxGeometry(0.16, 0.035, 3.2),
-  trunk: new CylinderGeometry(0.15, 0.24, 2.2, 7),
-  crownLow: irregularConeGeometry(1.28, 2.7, 9, 0.4),
-  crownMid: irregularConeGeometry(1.02, 2.4, 8, 1.7),
-  crownTop: irregularConeGeometry(0.72, 2.0, 7, 2.8),
-  forestWall: irregularConeGeometry(2.1, 6.5, 7, 1.1),
-  grass: new ConeGeometry(0.16, 0.8, 3),
-  fern: new ConeGeometry(0.55, 0.38, 7),
-  bush: new IcosahedronGeometry(0.7, 0),
-  flower: new IcosahedronGeometry(0.075, 0),
   rock: new IcosahedronGeometry(0.72, 0),
   post: new BoxGeometry(0.12, 1.0, 0.12)
 };
@@ -95,58 +73,40 @@ export class WorldChunk {
   private readonly dashes = new InstancedMesh(sharedGeometry.dash, materials.line, 12);
   private readonly leftEdge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.line);
   private readonly rightEdge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.line);
-  private readonly trunks = new InstancedMesh(sharedGeometry.trunk, materials.trunk, CONFIG.world.treeDensity);
-  private readonly crownLow = new InstancedMesh(sharedGeometry.crownLow, materials.leaves, CONFIG.world.treeDensity);
-  private readonly crownMid = new InstancedMesh(sharedGeometry.crownMid, materials.leaves, CONFIG.world.treeDensity);
-  private readonly crownTop = new InstancedMesh(sharedGeometry.crownTop, materials.leaves, CONFIG.world.treeDensity);
-  private readonly forestWall = new InstancedMesh(sharedGeometry.forestWall, materials.forest, CONFIG.world.forestWallDensity);
-  private readonly grassTufts = new InstancedMesh(sharedGeometry.grass, materials.grassBlades, CONFIG.world.grassDensity);
-  private readonly ferns = new InstancedMesh(sharedGeometry.fern, materials.fern, CONFIG.world.fernDensity);
-  private readonly bushes = new InstancedMesh(sharedGeometry.bush, materials.bush, CONFIG.world.bushDensity);
-  private readonly flowers = new InstancedMesh(sharedGeometry.flower, materials.flower, CONFIG.world.flowerDensity);
   private readonly rocks = new InstancedMesh(sharedGeometry.rock, materials.rock, CONFIG.world.rockDensity);
   private readonly posts = new InstancedMesh(sharedGeometry.post, materials.post, 18);
   private readonly sampleA: RoadSample;
   private readonly sampleB: RoadSample;
   private readonly roadsideFeature: RoadsideFeature;
+  private readonly vegetation: VegetationChunkRenderer;
   private vegetationScale = 1;
-  private shadows = true;
   index = Number.NaN;
 
-  constructor(private readonly roadGenerator: RoadGenerator) {
+  constructor(private readonly roadGenerator: RoadGenerator, assets: VegetationAssetManager) {
     this.sampleA = roadGenerator.sample(0);
     this.sampleB = roadGenerator.sample(0);
     this.roadsideFeature = new RoadsideFeature(roadGenerator);
+    this.vegetation = new VegetationChunkRenderer(roadGenerator, this.roadsideFeature, assets);
     this.group.add(this.leftFarTerrain, this.rightFarTerrain, this.leftMidTerrain, this.rightMidTerrain,
       this.leftTerrain, this.rightTerrain, this.leftSkirt, this.rightSkirt,
       this.leftVerge, this.rightVerge, this.leftShoulder, this.rightShoulder, this.road,
-      this.dashes, this.leftEdge, this.rightEdge, this.trunks, this.crownLow, this.crownMid, this.crownTop, this.forestWall,
-      this.grassTufts, this.ferns, this.bushes, this.flowers, this.rocks, this.posts);
+      this.dashes, this.leftEdge, this.rightEdge, this.vegetation.group, this.rocks, this.posts);
     this.group.add(this.roadsideFeature.group);
     [this.road, this.leftShoulder, this.rightShoulder, this.leftVerge, this.rightVerge, this.leftTerrain, this.rightTerrain].forEach((mesh) => {
       mesh.receiveShadow = true;
     });
-    for (const mesh of [this.trunks, this.crownLow, this.crownMid, this.crownTop, this.grassTufts, this.ferns, this.bushes]) {
-      mesh.instanceMatrix.setUsage(35048);
-    }
   }
 
   setQuality(profile: GraphicsProfile): void {
-    if (this.vegetationScale === profile.vegetationScale && this.shadows === profile.shadows) return;
+    const vegetationChanged = this.vegetation.setQuality(profile);
+    if (this.vegetationScale === profile.vegetationScale && !vegetationChanged) return;
     this.vegetationScale = profile.vegetationScale;
-    this.shadows = profile.shadows;
     this.index = Number.NaN;
   }
 
   setLod(distanceInChunks: number): void {
-    const near = distanceInChunks <= 1;
-    const mid = distanceInChunks <= 3;
-    const treeRange = distanceInChunks <= 6;
-    this.grassTufts.visible = this.flowers.visible = near;
-    this.ferns.visible = this.bushes.visible = mid;
-    this.trunks.visible = this.crownLow.visible = this.crownMid.visible = this.crownTop.visible = treeRange;
-    const casts = this.shadows && near;
-    this.trunks.castShadow = this.crownLow.castShadow = this.crownMid.castShadow = this.crownTop.castShadow = casts;
+    this.vegetation.setLod(distanceInChunks);
+    this.rocks.visible = distanceInChunks <= 4;
     this.roadsideFeature.setLod(distanceInChunks);
   }
 
@@ -185,17 +145,15 @@ export class WorldChunk {
   }
 
   getVegetationInstanceCount(): number {
-    return this.trunks.count + this.crownLow.count + this.crownMid.count + this.crownTop.count +
-      this.forestWall.count + this.grassTufts.count + this.ferns.count + this.bushes.count +
-      this.flowers.count + this.rocks.count;
+    return this.vegetation.getInstanceCount() + this.rocks.count;
   }
 
   getRoadsideFeatureCount(): number { return this.roadsideFeature.getCount(); }
 
   getVegetationLogicalPositions(): number[] {
-    const positions: number[] = [];
+    const positions = this.vegetation.getLogicalPositions();
     const originZ = this.roadGenerator.getOriginOffsetZ();
-    for (const mesh of [this.trunks, this.forestWall, this.bushes, this.rocks]) {
+    for (const mesh of [this.rocks]) {
       const count = Math.min(mesh.count, 5);
       for (let i = 0; i < count; i++) {
         mesh.getMatrixAt(i, tempMatrix);
@@ -206,8 +164,7 @@ export class WorldChunk {
   }
 
   getVegetationDebugCoordinates(): string {
-    this.bushes.getMatrixAt(0, tempMatrix);
-    return `${tempMatrix.elements[12].toFixed(3)},${tempMatrix.elements[14].toFixed(3)},origin=${this.roadGenerator.getOriginOffsetZ().toFixed(3)}`;
+    return this.vegetation.getDebugCoordinates();
   }
 
   dispose(): void {
@@ -315,47 +272,7 @@ export class WorldChunk {
   }
 
   private updateScenery(start: number): void {
-    const treeCount = Math.max(12, Math.round(CONFIG.world.treeDensity * this.vegetationScale));
-    const wallCount = Math.max(12, Math.round(CONFIG.world.forestWallDensity * this.vegetationScale));
-    const grassCount = Math.max(24, Math.round(CONFIG.world.grassDensity * this.vegetationScale));
-    const fernCount = Math.max(8, Math.round(CONFIG.world.fernDensity * this.vegetationScale));
-    const bushCount = Math.max(8, Math.round(CONFIG.world.bushDensity * this.vegetationScale));
-    const flowerCount = Math.round(CONFIG.world.flowerDensity * this.vegetationScale);
-    this.trunks.count = this.crownLow.count = this.crownMid.count = this.crownTop.count = treeCount;
-    this.forestWall.count = wallCount;
-    this.grassTufts.count = grassCount;
-    this.ferns.count = fernCount;
-    this.bushes.count = bushCount;
-    this.flowers.count = flowerCount;
-    for (let i = 0; i < treeCount; i++) {
-      const s = start + hash01(this.roadGenerator.seed, this.index, i * 5) * CONFIG.road.chunkLength;
-      const side = hash01(this.roadGenerator.seed, this.index, i * 5 + 1) > 0.5 ? 1 : -1;
-      const zone = hash01(this.roadGenerator.seed + 17, this.index, i);
-      let lateral = side * (zone < 0.22 ? 7.5 + zone * 18 : 11.5 + hash01(this.roadGenerator.seed, this.index, i * 5 + 2) * 50);
-      lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
-      const sample = this.roadGenerator.sample(s, this.sampleA);
-      tempPosition.copy(sample.position).addScaledVector(sample.right, lateral);
-      tempPosition.y = this.roadGenerator.terrainHeight(tempPosition.x, tempPosition.z);
-      const size = 0.72 + hash01(this.roadGenerator.seed, this.index, i * 5 + 3) * 1.05;
-      const width = 0.75 + hash01(this.roadGenerator.seed + 11, this.index, i) * 0.42;
-      const rotation = hash01(this.roadGenerator.seed + 12, this.index, i) * Math.PI * 2;
-      tempQuat.setFromAxisAngle(up, rotation);
-      tempMatrix.compose(tempPosition.setY(tempPosition.y + 1.1 * size), tempQuat, tempScale.set(size * width, size, size * width));
-      this.trunks.setMatrixAt(i, tempMatrix);
-      this.trunks.setColorAt(i, color.set(0x4b3a2b));
-      color.setHSL(0.29 + hash01(this.roadGenerator.seed + 14, this.index, i) * 0.025, 0.34, 0.27 + hash01(this.roadGenerator.seed + 15, this.index, i) * 0.07);
-      for (const [mesh, y, scale] of [[this.crownLow, 2.35, 1], [this.crownMid, 3.65, 0.88], [this.crownTop, 4.72, 0.67]] as const) {
-        tempPosition.y = this.roadGenerator.terrainHeight(tempPosition.x, tempPosition.z) + y * size;
-        tempMatrix.compose(tempPosition, tempQuat, tempScale.set(size * width * scale, size * scale, size * width * scale));
-        mesh.setMatrixAt(i, tempMatrix);
-        mesh.setColorAt(i, color);
-      }
-    }
-    for (let i = 0; i < wallCount; i++) this.placeForestWall(i, start);
-    for (let i = 0; i < grassCount; i++) this.placePlant(this.grassTufts, 31, i, start, 4.9, 10.5, 0.24, 0.8, 0.68, 0.34, 0.26);
-    for (let i = 0; i < fernCount; i++) this.placePlant(this.ferns, 47, i, start, 6.1, 14, 0.18, 0.72, 0.65, 0.32, 0.25);
-    for (let i = 0; i < bushCount; i++) this.placePlant(this.bushes, 61, i, start, 8.5, 23, 0.55, 1.35, 1.1, 0.31, 0.24);
-    for (let i = 0; i < flowerCount; i++) this.placePlant(this.flowers, 79, i, start, 5.1, 8.8, 0.52, 0.18, 0.8, i % 3 === 0 ? 0.14 : 0.12, 0.78);
+    this.vegetation.update(this.index, start);
     const rockCount = Math.max(5, Math.round(CONFIG.world.rockDensity * this.vegetationScale));
     this.rocks.count = rockCount;
     for (let i = 0; i < rockCount; i++) {
@@ -378,48 +295,11 @@ export class WorldChunk {
       this.setRoadInstance(this.posts, i * 2, s, -CONFIG.road.width / 2 - 1.15, tempScale.set(1, 1, 1));
       this.setRoadInstance(this.posts, i * 2 + 1, s, CONFIG.road.width / 2 + 1.15, tempScale.set(1, 1, 1));
     }
-    for (const mesh of [this.trunks, this.crownLow, this.crownMid, this.crownTop, this.forestWall,
-      this.grassTufts, this.ferns, this.bushes, this.flowers, this.rocks, this.posts]) {
+    for (const mesh of [this.rocks, this.posts]) {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingBox(); mesh.computeBoundingSphere();
     }
   }
 
-  private placePlant(mesh: InstancedMesh, typeSalt: number, i: number, start: number, minLateral: number, maxLateral: number,
-    yOffset: number, baseScale: number, width: number, hue: number, lightness: number): void {
-    const key = 300 + typeSalt * 997 + i * 7;
-    const s = start + hash01(this.roadGenerator.seed + key, this.index, 0) * CONFIG.road.chunkLength;
-    const side = hash01(this.roadGenerator.seed + key, this.index, 1) > 0.5 ? 1 : -1;
-    let lateral = side * (minLateral + hash01(this.roadGenerator.seed + key, this.index, 2) * (maxLateral - minLateral));
-    lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
-    const sample = this.roadGenerator.sample(s, this.sampleA);
-    tempPosition.copy(sample.position).addScaledVector(sample.right, lateral);
-    tempPosition.y = this.roadGenerator.terrainHeight(tempPosition.x, tempPosition.z) + yOffset;
-    const size = baseScale * (0.72 + hash01(this.roadGenerator.seed + key, this.index, 3) * 0.72);
-    tempQuat.setFromAxisAngle(up, hash01(this.roadGenerator.seed + key, this.index, 4) * Math.PI * 2);
-    tempMatrix.compose(tempPosition, tempQuat, tempScale.set(size * width, size, size * width));
-    mesh.setMatrixAt(i, tempMatrix);
-    color.setHSL(hue + hash01(this.roadGenerator.seed + key, this.index, 5) * 0.025, 0.36, lightness + hash01(this.roadGenerator.seed + key, this.index, 6) * 0.08);
-    mesh.setColorAt(i, color);
-  }
-
-  private placeForestWall(i: number, start: number): void {
-    const s = start + hash01(this.roadGenerator.seed + 210, this.index, i * 3) * CONFIG.road.chunkLength;
-    const side = i % 2 === 0 ? 1 : -1;
-    const band = hash01(this.roadGenerator.seed + 215, this.index, i);
-    let lateral = side * (band < 0.62
-      ? 34 + hash01(this.roadGenerator.seed + 211, this.index, i) * 92
-      : 150 + hash01(this.roadGenerator.seed + 216, this.index, i) * 360);
-    lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
-    const sample = this.roadGenerator.sample(s, this.sampleA);
-    tempPosition.copy(sample.position).addScaledVector(sample.right, lateral);
-    const size = 0.95 + hash01(this.roadGenerator.seed + 212, this.index, i) * 1.15;
-    tempPosition.y = this.roadGenerator.terrainHeight(tempPosition.x, tempPosition.z) + 3.25 * size;
-    tempQuat.setFromAxisAngle(up, hash01(this.roadGenerator.seed + 213, this.index, i) * Math.PI * 2);
-    tempMatrix.compose(tempPosition, tempQuat, tempScale.set(size * 1.15, size, size));
-    this.forestWall.setMatrixAt(i, tempMatrix);
-    color.setHSL(0.31, 0.34, 0.21 + hash01(this.roadGenerator.seed + 214, this.index, i) * 0.06);
-    this.forestWall.setColorAt(i, color);
-  }
 }

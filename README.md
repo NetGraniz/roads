@@ -2,7 +2,7 @@
 
 Quiet Mile is an original open-source 3D browser game about an unhurried, endless drive through a procedurally generated landscape. There are no races, scores, missions, ads, analytics, cookies, API keys, or network requests during play.
 
-The road, terrain, car, vegetation, rocks, road markings, roadside architecture, and sound are created in code. The project does not contain downloaded media assets. Each drive begins at a small parking overlook, while rare deterministic fuel stops and rest shelters appear farther along the road.
+The road, terrain, car, rocks, road markings, roadside architecture, and sound are created in code. Vegetation uses a small audited set of locally bundled CC0 Poly Haven models, optimized into web-friendly GLB files with 1K textures and deterministic instancing. Each drive begins at a small parking overlook, while rare deterministic fuel stops and rest shelters appear farther along the road.
 
 ![Quiet Mile gameplay](preview.png)
 
@@ -55,7 +55,7 @@ An automatic six-speed transmission gives each speed range its own drive ratio a
 
 ## Graphics
 
-The renderer uses sRGB output, ACES tone mapping, a procedural gradient sky, atmospheric fog, soft local shadows, and code-generated asphalt and terrain variation. Roadside vegetation is deterministic and instanced: grass, flowers, ferns, bushes, rocks, layered conifers, and distant forest bands are regenerated inside the existing fixed chunk pool.
+The renderer uses sRGB output, ACES tone mapping, a procedural gradient sky, atmospheric fog, soft local shadows, and code-generated asphalt and terrain variation. Roadside vegetation comes from cached CC0 GLB sources: five conifers, five shrubs, four ferns, and four grass variants. Each repeated variant uses `InstancedMesh`; alpha foliage uses cutout `alphaTest` materials rather than blended transparency. Tree geometry has staggered NEAR/MID/FAR LOD tiers, while distant vegetation and shadows are reduced by the selected quality profile. Seed-derived transforms remain identical across chunk reuse, renderer resize, floating-origin shifts, and LOD changes.
 
 The HUD offers three quality profiles. **LOW** reduces pixel density, shadows, vegetation, and viewing distance for modest phones. **MEDIUM** is the balanced default for powerful mobile devices and typical laptops. **HIGH** increases vegetation, shadow resolution, and atmospheric range for desktop hardware. The initial profile is selected automatically and the choice is remembered locally.
 
@@ -72,10 +72,10 @@ Landscape detail is split into near (88 m), mid (280 m), and far (820 m) zones. 
 ## Architecture
 
 - `src/game` — main loop, renderer, scene, resize handling, damped cameras
-- `src/world` — deterministic road function, chunk pool, terrain and scenery generation
+- `src/world` — deterministic road function, chunk pool, terrain, shared vegetation asset cache, instancing, and LOD
 - `src/vehicle` — original lofted muscle-coupe model, lightweight vehicle dynamics, autopilot
 - `src/input` — keyboard and Pointer Events input
-- `src/audio` — synthesized engine, tire, and wind layers
+- `src/audio` — synthesized engine and band-limited tire rumble, plus a very low-level oscillator airflow layer without looping white-noise wind
 - `src/ui` — start screen and responsive HUD
 - `src/config` — centralized tuning values
 
@@ -112,4 +112,4 @@ The repository also includes `wrangler.jsonc` for deployments created as a Cloud
 
 ## License
 
-Original project code is available under the [MIT License](LICENSE). Runtime and build dependencies use permissive licenses suitable for commercial use; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Original project code is available under the [MIT License](LICENSE). Runtime and build dependencies use permissive licenses suitable for commercial use; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Vegetation provenance, original source statistics, CC0 status, local paths, and optimization results are recorded in [`public/assets/vegetation/ASSET_LICENSES.md`](public/assets/vegetation/ASSET_LICENSES.md).

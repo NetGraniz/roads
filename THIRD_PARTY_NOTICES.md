@@ -1,7 +1,6 @@
 # Third-party notices
 
-The project contains no downloaded art, models, textures, fonts, music, or audio files.
-All runtime visuals are generated from Three.js primitives and all sound is synthesized with the Web Audio API.
+The vehicle, road, terrain, structures, UI, and audio implementation are original project code. Runtime vegetation uses the audited CC0 Poly Haven assets listed below; every optimized GLB is bundled locally and the game performs no asset CDN requests.
 
 Licenses below were verified from the installed npm packages on 2026-08-17.
 
@@ -15,6 +14,23 @@ Licenses below were verified from the installed npm packages on 2026-08-17.
 Transitive build-only dependencies are recorded exactly in `package-lock.json`. Their installed license metadata is checked by `npm run licenses` when that script is present in a consuming fork; this release also received a direct lockfile license audit before publication.
 
 The full license texts for npm packages are included in their package directories after `npm install` and are available from each package's upstream repository.
+
+## CC0 vegetation assets
+
+Poly Haven publishes these models under the [CC0 1.0 Universal license](https://creativecommons.org/publicdomain/zero/1.0/). Attribution is not legally required, but provenance is retained for auditability. Detailed source statistics and every generated local path are also recorded in `public/assets/vegetation/ASSET_LICENSES.md`.
+
+| Asset | Authors / provider | Purpose | License | Source |
+| --- | --- | --- | --- | --- |
+| Fir Sapling | Rico Cilliers (modeling), Rob Tuytel (photography), Poly Haven | Five-variant conifer pool and NEAR/MID/FAR LOD source | CC0 | https://polyhaven.com/a/fir_sapling |
+| Pine Sapling Small | Rico Cilliers (modeling), Rob Tuytel (photography), Poly Haven | Five-variant conifer pool and NEAR/MID/FAR LOD source | CC0 | https://polyhaven.com/a/pine_sapling_small |
+| Shrub 02 | Rico Cilliers, Poly Haven | Roadside shrub variants | CC0 | https://polyhaven.com/a/shrub_02 |
+| Shrub 03 | Rico Cilliers, Poly Haven | Roadside shrub variants | CC0 | https://polyhaven.com/a/shrub_03 |
+| Shrub 04 | Rico Cilliers, Poly Haven | Roadside shrub variant | CC0 | https://polyhaven.com/a/shrub_04 |
+| Fern 02 | Rico Cilliers (modeling), Rob Tuytel (scanning), Poly Haven | Four fern variants | CC0 | https://polyhaven.com/a/fern_02 |
+| Grass Bermuda 01 | Rico Cilliers, Poly Haven | Three roadside grass variants | CC0 | https://polyhaven.com/a/grass_bermuda_01 |
+| Grass Medium 02 | Rico Cilliers, Poly Haven | One roadside grass variant | CC0 | https://polyhaven.com/a/grass_medium_02 |
+
+The source glTF packages were converted offline with glTF Transform CLI 4.4.2 (MIT). The CLI is not a project dependency and is not shipped or executed by the application.
 
 ## Installed transitive dependencies
 

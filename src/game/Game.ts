@@ -1,7 +1,7 @@
 import {
   ACESFilmicToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer
 } from 'three';
-import { AudioEngine } from '../audio/AudioEngine';
+import { AudioEngine, runAudioMixProbe } from '../audio/AudioEngine';
 import { CONFIG, GRAPHICS_PROFILES, IS_COARSE_POINTER, detectGraphicsQuality, type GraphicsQuality } from '../config/gameConfig';
 import { InputManager } from '../input/InputManager';
 import { UI } from '../ui/UI';
@@ -13,7 +13,6 @@ import { runVehiclePhysicsProbe } from '../vehicle/VehiclePhysicsProbe';
 import { runTransmissionProbe } from '../vehicle/Transmission';
 import { InfiniteWorld } from '../world/InfiniteWorld';
 import { Atmosphere } from '../world/Atmosphere';
-import { updateWind } from '../world/WorldMaterials';
 import { CameraController } from './CameraController';
 import { createVehicleEnvironment } from './VehicleEnvironment';
 
@@ -90,6 +89,7 @@ export class Game {
       this.renderer.domElement.dataset.roadsideSurfaceProbe = this.world.road.runRoadsideSurfaceProbe() ? 'passed' : 'failed';
       this.renderer.domElement.dataset.cruiseProbe = runCruiseControllerProbe() ? 'passed' : 'failed';
       this.renderer.domElement.dataset.transmissionProbe = runTransmissionProbe() ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.audioMixProbe = runAudioMixProbe() ? 'passed' : 'failed';
       const physicsResults = runVehiclePhysicsProbe();
       this.renderer.domElement.dataset.physicsProbe = Object.values(physicsResults).every(Boolean) ? 'passed' : 'failed';
       this.renderer.domElement.dataset.physicsResults = JSON.stringify(physicsResults);
@@ -185,7 +185,6 @@ export class Game {
     }
     this.cameraController.update(frameDelta, this.vehicle);
     this.atmosphere.update(this.vehicle.position);
-    updateWind(time * 0.001);
     this.audio.update(this.vehicle.speed, !this.vehicle.onRoad, this.vehicle.rpm);
     this.ui.update(this.vehicle.speed, this.autopilot.enabled, this.cruise.state, this.vehicle.gear, this.vehicle.rpm);
     this.updateDiagnostics(frameDelta);
@@ -259,6 +258,7 @@ export class Game {
     this.renderer.domElement.dataset.pooledChunks = stats.pooledChunks.toString();
     this.renderer.domElement.dataset.drawCalls = this.renderer.info.render.calls.toString();
     this.renderer.domElement.dataset.renderTriangles = this.renderer.info.render.triangles.toString();
+    this.renderer.domElement.dataset.fps = this.smoothedFps.toFixed(1);
     this.renderer.domElement.dataset.geometries = this.renderer.info.memory.geometries.toString();
     this.renderer.domElement.dataset.textures = this.renderer.info.memory.textures.toString();
     this.renderer.domElement.dataset.roadsideFeatures = stats.roadsideFeatures.toString();

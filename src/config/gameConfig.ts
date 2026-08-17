@@ -4,8 +4,8 @@ export const CONFIG = {
   world: {
     chunksAhead: 14, chunksBehind: 5,
     nearTerrainRadius: 88, midTerrainRadius: 280, farTerrainRadius: 820,
-    floatingOriginThreshold: 1800, treeDensity: 84, rockDensity: 18,
-    grassDensity: 240, fernDensity: 56, bushDensity: 40, flowerDensity: 42, forestWallDensity: 42
+    floatingOriginThreshold: 1800, treeDensity: 36, rockDensity: 18,
+    grassDensity: 120, fernDensity: 28, bushDensity: 20, forestWallDensity: 18
   },
   camera: {
     baseFov: 61, speedFovBonus: 5, positionDamping: 10, lookDamping: 9,

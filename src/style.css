@@ -82,3 +82,18 @@ h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .
 }
 @media (max-width: 620px) and (pointer: fine) { .cruise-panel { top: 76px; width: min(330px, calc(100vw - 32px)); }.top-actions { right: 16px; }.quality { display: none; } }
 @media (max-height: 520px) { .start-card { padding: 22px 30px; }.start-card > p { font-size: .86rem; }.controls-copy { margin: 14px 0; padding: 10px 0; } h1 { font-size: 3.3rem; } .cruise-panel { top: 72px; transform: translateX(-50%) scale(.88); transform-origin: top center; } }
+/* Local GLB preparation state shown before the game UI is constructed. */
+.asset-loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  color: #183730;
+  background: #a9d8df;
+  font: 600 clamp(0.9rem, 2vw, 1.1rem)/1.4 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.asset-loading--error { color: #612828; }
