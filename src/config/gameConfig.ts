@@ -3,7 +3,8 @@ export const CONFIG = {
   road: { width: 9.2, shoulderWidth: 2.3, chunkLength: 72, chunkSegments: 24 },
   world: {
     chunksAhead: 11, chunksBehind: 4, terrainHalfWidth: 92,
-    floatingOriginThreshold: 1800, treeDensity: 28, rockDensity: 14
+    floatingOriginThreshold: 1800, treeDensity: 84, rockDensity: 18,
+    grassDensity: 240, fernDensity: 56, bushDensity: 40, flowerDensity: 42, forestWallDensity: 42
   },
   vehicle: {
     mass: 1180, wheelBase: 2.65, trackWidth: 1.78, wheelRadius: 0.38, groundOffset: 0.62,
@@ -24,3 +25,30 @@ export const CONFIG = {
 } as const;
 
 export const IS_COARSE_POINTER = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
+export interface GraphicsProfile {
+  quality: GraphicsQuality;
+  pixelRatio: number;
+  shadowSize: number;
+  shadows: boolean;
+  vegetationScale: number;
+  fogFar: number;
+}
+
+export const GRAPHICS_PROFILES: Record<GraphicsQuality, GraphicsProfile> = {
+  low: { quality: 'low', pixelRatio: 1, shadowSize: 512, shadows: false, vegetationScale: 0.42, fogFar: 470 },
+  medium: { quality: 'medium', pixelRatio: 1.5, shadowSize: 1024, shadows: true, vegetationScale: 0.7, fogFar: 590 },
+  high: { quality: 'high', pixelRatio: 2, shadowSize: 2048, shadows: true, vegetationScale: 1, fogFar: 720 }
+};
+
+export function detectGraphicsQuality(): GraphicsQuality {
+  const saved = localStorage.getItem('quiet-mile-quality');
+  if (saved === 'low' || saved === 'medium' || saved === 'high') return saved;
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  const cores = navigator.hardwareConcurrency ?? 8;
+  if (IS_COARSE_POINTER && (memory <= 4 || cores <= 4)) return 'low';
+  if (IS_COARSE_POINTER || memory <= 6 || cores <= 6) return 'medium';
+  return 'high';
+}

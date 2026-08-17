@@ -11,8 +11,13 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 .status i { width: 7px; height: 7px; border-radius: 50%; background: #a7aaa1; }
 .status.active i { background: #d7ef8a; box-shadow: 0 0 12px #d7ef8a; }
 .top-actions { position: absolute; top: max(24px, env(safe-area-inset-top)); right: max(24px, env(safe-area-inset-right)); display: flex; gap: 8px; pointer-events: auto; }
-.top-actions button { padding: 10px 14px; border-radius: 99px; background: #1e3138a6; backdrop-filter: blur(12px); font-size: .64rem; font-weight: 740; letter-spacing: .1em; }
+.top-actions button, .quality { padding: 10px 14px; border-radius: 99px; background: #17282ba8; backdrop-filter: blur(12px); font-size: .64rem; font-weight: 740; letter-spacing: .1em; }
+.top-actions button, .quality { flex-shrink: 0; }
 .top-actions button:hover { background: #263f48df; }
+.quality { pointer-events: auto; display: flex; align-items: center; gap: 7px; }
+.quality span { opacity: .62; font-size: .54rem; }
+.quality select { border: 0; outline: 0; color: #f8f5e8; background: transparent; font: 800 .62rem/1 inherit; letter-spacing: .08em; cursor: pointer; }
+.quality option { color: #e9eee8; background: #22363a; }
 .touch-controls { display: none; }
 .start-screen { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(108deg, #16343f9a, #355c5275 55%, #a9d5d929); backdrop-filter: blur(5px); transition: opacity .6s, visibility .6s; padding: 24px; }
 .start-screen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }

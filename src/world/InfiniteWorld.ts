@@ -1,5 +1,5 @@
 import { Box3, Box3Helper, Group } from 'three';
-import { CONFIG } from '../config/gameConfig';
+import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { RoadGenerator } from './RoadGenerator';
 import { WorldChunk } from './WorldChunk';
 
@@ -40,7 +40,11 @@ export class InfiniteWorld {
     if (!force && current === this.centerChunk) return;
     this.centerChunk = current;
     const start = current - CONFIG.world.chunksBehind;
-    for (let i = 0; i < this.chunks.length; i++) this.chunks[i].update(start + i);
+    for (let i = 0; i < this.chunks.length; i++) {
+      const chunkIndex = start + i;
+      this.chunks[i].update(chunkIndex);
+      this.chunks[i].setLod(Math.abs(chunkIndex - current));
+    }
     if (import.meta.env.DEV && !this.hasChunk(current)) console.error('Invariant failed: vehicle chunk is not active', current);
     if (this.debugEnabled) this.updateDebugBounds();
   }
@@ -48,6 +52,11 @@ export class InfiniteWorld {
   shiftOrigin(deltaZ: number, roadDistance: number): void {
     this.road.shiftOrigin(deltaZ);
     this.update(roadDistance, true);
+  }
+
+  setQuality(profile: GraphicsProfile): void {
+    for (const chunk of this.chunks) chunk.setQuality(profile);
+    this.update(this.centerChunk * CONFIG.road.chunkLength, true);
   }
 
   hasChunk(index: number): boolean { return this.chunks.some((chunk) => chunk.index === index); }

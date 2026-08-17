@@ -1,22 +1,25 @@
 import {
-  AmbientLight, Color, DirectionalLight, Fog, HemisphereLight, PerspectiveCamera, Scene, WebGLRenderer
+  ACESFilmicToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer
 } from 'three';
 import { AudioEngine } from '../audio/AudioEngine';
-import { CONFIG, IS_COARSE_POINTER } from '../config/gameConfig';
+import { CONFIG, GRAPHICS_PROFILES, IS_COARSE_POINTER, detectGraphicsQuality, type GraphicsQuality } from '../config/gameConfig';
 import { InputManager, type ControlState } from '../input/InputManager';
 import { UI } from '../ui/UI';
 import { AutopilotController } from '../vehicle/AutopilotController';
 import { Vehicle } from '../vehicle/Vehicle';
 import { InfiniteWorld } from '../world/InfiniteWorld';
-import { materials } from '../world/WorldMaterials';
+import { Atmosphere } from '../world/Atmosphere';
+import { updateWind } from '../world/WorldMaterials';
 import { CameraController } from './CameraController';
 
 export class Game {
   private readonly scene = new Scene();
   private readonly renderer = new WebGLRenderer({ antialias: !IS_COARSE_POINTER, powerPreference: 'high-performance' });
   private readonly camera = new PerspectiveCamera(CONFIG.camera.baseFov, innerWidth / innerHeight, 0.1, CONFIG.camera.far);
+  private quality: GraphicsQuality = detectGraphicsQuality();
   private readonly world = new InfiniteWorld();
   private readonly vehicle = new Vehicle(this.world.road);
+  private readonly atmosphere = new Atmosphere(this.scene, GRAPHICS_PROFILES[this.quality]);
   private readonly cameraController = new CameraController(this.camera, this.world.road);
   private readonly autopilot = new AutopilotController(this.world.road);
   private readonly audio = new AudioEngine();
@@ -33,7 +36,8 @@ export class Game {
   constructor(root: HTMLElement) {
     this.ui = new UI(root, {
       start: () => this.start(), toggleAuto: () => this.toggleAuto(), reset: () => this.reset(),
-      toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle(this.vehicle)
+      toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle(this.vehicle),
+      setQuality: (quality) => this.setQuality(quality)
     });
     this.input = new InputManager({
       toggleAutopilot: () => this.toggleAuto(), reset: () => this.reset(), toggleMute: () => this.toggleMute(),
@@ -41,6 +45,7 @@ export class Game {
     });
     this.input.bindTouch(this.ui.steering, this.ui.throttle, this.ui.brake);
     this.setupScene();
+    this.ui.setQuality(this.quality);
     const host = document.getElementById('canvas-host');
     if (!host) throw new Error('Canvas host missing');
     host.appendChild(this.renderer.domElement);
@@ -61,17 +66,27 @@ export class Game {
   }
 
   private setupScene(): void {
-    this.scene.background = new Color(0x9ed3df);
-    this.scene.fog = new Fog(materials.fog, 125, 650);
     this.scene.add(this.world.group, this.vehicle.group);
-    const hemi = new HemisphereLight(0xc9eff5, 0x526346, 2.1);
-    const sun = new DirectionalLight(0xfff2cf, IS_COARSE_POINTER ? 2.2 : 2.8);
-    sun.position.set(-70, 105, 38); sun.castShadow = !IS_COARSE_POINTER;
-    sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -38; sun.shadow.camera.right = 38;
-    sun.shadow.camera.top = 38; sun.shadow.camera.bottom = -38;
-    this.scene.add(hemi, sun, new AmbientLight(0xffffff, 0.18));
-    this.renderer.shadowMap.enabled = !IS_COARSE_POINTER;
-    this.renderer.setClearColor(0x9ed3df);
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.applyQuality();
+  }
+
+  private setQuality(quality: GraphicsQuality): void {
+    this.quality = quality;
+    localStorage.setItem('quiet-mile-quality', quality);
+    this.applyQuality();
+    this.ui.setQuality(quality);
+  }
+
+  private applyQuality(): void {
+    const profile = GRAPHICS_PROFILES[this.quality];
+    this.renderer.shadowMap.enabled = profile.shadows;
+    this.atmosphere.applyProfile(profile, this.scene);
+    this.world.setQuality(profile);
+    this.onResize();
   }
 
   private async start(): Promise<void> {
@@ -88,6 +103,7 @@ export class Game {
   }
   private toggleMute(): void { this.ui.setMuted(this.audio.toggleMute()); }
   private toggleDebug(): void {
+    if (!import.meta.env.DEV) return;
     this.debugEnabled = !this.debugEnabled;
     this.ui.setDebug(this.debugEnabled);
     this.world.setDebugEnabled(this.debugEnabled);
@@ -114,6 +130,8 @@ export class Game {
       }
     }
     this.cameraController.update(frameDelta, this.vehicle);
+    this.atmosphere.update(this.vehicle.position);
+    updateWind(time * 0.001);
     this.audio.update(this.vehicle.speed, !this.vehicle.onRoad);
     this.ui.update(this.vehicle.speed, this.autopilot.enabled);
     this.updateDiagnostics(frameDelta);
@@ -147,7 +165,7 @@ export class Game {
     this.renderer.domElement.dataset.activeRange = `${stats.activeStart}:${stats.activeEnd}`;
     this.renderer.domElement.dataset.lateral = this.vehicle.lateralDistance.toFixed(2);
     this.renderer.domElement.dataset.cameraDistance = cameraDistance.toFixed(2);
-    if (!this.debugEnabled) return;
+    if (!import.meta.env.DEV || !this.debugEnabled) return;
     this.ui.updateDebug([
       `FPS ${this.smoothedFps.toFixed(0)}  SPEED ${(this.vehicle.speed * 3.6).toFixed(1)} km/h`,
       `POS ${this.vehicle.position.x.toFixed(1)}, ${this.vehicle.position.y.toFixed(1)}, ${this.vehicle.position.z.toFixed(1)}`,
@@ -155,7 +173,8 @@ export class Game {
       `LATERAL ${this.vehicle.lateralDistance.toFixed(2)}  YAW RATE ${this.vehicle.yawRate.toFixed(3)}`,
       `ACTIVE ${stats.activeStart}..${stats.activeEnd} (${stats.chunks})`,
       `CAM ${this.camera.position.x.toFixed(1)}, ${this.camera.position.y.toFixed(1)}, ${this.camera.position.z.toFixed(1)}  D ${cameraDistance.toFixed(1)}`,
-      `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`
+      `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`,
+      `GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}  QUALITY ${this.quality.toUpperCase()}`
     ].join('\n'));
   }
 
@@ -179,7 +198,7 @@ export class Game {
   }
   private onResize = (): void => {
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, IS_COARSE_POINTER ? 1.5 : 2));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, GRAPHICS_PROFILES[this.quality].pixelRatio));
     this.renderer.setSize(innerWidth, innerHeight, false);
   };
 

@@ -1,6 +1,6 @@
 # Quiet Mile
 
-Quiet Mile is an original open-source 3D browser game about an unhurried, endless drive through a procedurally generated low-poly landscape. There are no races, scores, missions, ads, analytics, cookies, API keys, or network requests during play.
+Quiet Mile is an original open-source 3D browser game about an unhurried, endless drive through a procedurally generated landscape. There are no races, scores, missions, ads, analytics, cookies, API keys, or network requests during play.
 
 The road, terrain, car, vegetation, rocks, road markings, and sound are created in code. The project does not contain downloaded media assets.
 
@@ -37,11 +37,17 @@ Desktop:
 - `R` — return to the nearest road point
 - `M` — mute or unmute procedural audio
 - `C` — switch between chase and near-hood cameras
-- `F3` — toggle developer diagnostics and chunk bounds
+- `F3` — toggle diagnostics and chunk bounds in development builds
 
 On touch devices, the game displays a wide steering surface on the left and large throttle/brake controls on the right, plus **AUTO** and **RESET** buttons. Landscape orientation is recommended but portrait remains usable.
 
 Manual throttle, braking, or steering automatically disengages autopilot. This makes taking control immediate and predictable.
+
+## Graphics
+
+The renderer uses sRGB output, ACES tone mapping, a procedural gradient sky, atmospheric fog, soft local shadows, and code-generated asphalt and terrain variation. Roadside vegetation is deterministic and instanced: grass, flowers, ferns, bushes, rocks, layered conifers, and distant forest bands are regenerated inside the existing fixed chunk pool.
+
+The HUD offers three quality profiles. **LOW** reduces pixel density, shadows, vegetation, and viewing distance for modest phones. **MEDIUM** is the balanced default for powerful mobile devices and typical laptops. **HIGH** increases vegetation, shadow resolution, and atmospheric range for desktop hardware. The initial profile is selected automatically and the choice is remembered locally.
 
 ## Procedural world
 
@@ -61,7 +67,7 @@ The visible world is a fixed pool of road/terrain chunks indexed by vehicle road
 
 Physics run at a fixed 60 Hz and use a small bicycle-style steering model with longitudinal and lateral velocity, yaw rate, speed-sensitive steering, force-based acceleration and braking, aerodynamic drag, tire grip, and increased off-road resistance. Autopilot produces the same throttle, brake, and steering controls as a player and slows in advance of curvature. Three independent damped cameras are available: chase, close chase, and hood.
 
-For a constant-pool sanity check in development, run `window.__quietMileDiagnostics()` in DevTools before and after a long drive. The chunk and scene-object counts remain unchanged.
+For a constant-pool sanity check in development, press `F3` or run `window.__quietMileDiagnostics()` in DevTools before and after a long drive. The overlay reports FPS, draw calls, triangles, geometries, and textures; resource counts remain unchanged as chunks stream.
 
 ## Deployment to Cloudflare Pages
 

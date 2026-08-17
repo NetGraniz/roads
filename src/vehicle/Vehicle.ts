@@ -1,14 +1,17 @@
 import {
-  BoxGeometry, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Vector3
+  BoxGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Vector3
 } from 'three';
 import { CONFIG } from '../config/gameConfig';
 import type { ControlState } from '../input/InputManager';
 import type { RoadGenerator, RoadProjection, RoadSample } from '../world/RoadGenerator';
 
-const bodyMaterial = new MeshStandardMaterial({ color: 0xc76f47, roughness: 0.48, metalness: 0.12 });
-const darkMaterial = new MeshStandardMaterial({ color: 0x1e2426, roughness: 0.72 });
-const glassMaterial = new MeshPhysicalMaterial({ color: 0x8eb6bf, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.68 });
+const bodyMaterial = new MeshStandardMaterial({ color: 0xa95437, roughness: 0.34, metalness: 0.42 });
+const darkMaterial = new MeshStandardMaterial({ color: 0x151918, roughness: 0.9 });
+const trimMaterial = new MeshStandardMaterial({ color: 0x343938, roughness: 0.58, metalness: 0.5 });
+const glassMaterial = new MeshPhysicalMaterial({ color: 0x284148, roughness: 0.26, metalness: 0.12, transparent: true, opacity: 0.88 });
 const lightMaterial = new MeshStandardMaterial({ color: 0xf3e7bd, emissive: 0x5a512e, emissiveIntensity: 0.25 });
+const rearLightMaterial = new MeshStandardMaterial({ color: 0x8f211b, emissive: 0x55100d, emissiveIntensity: 0.7, roughness: 0.5 });
+const contactShadowMaterial = new MeshBasicMaterial({ color: 0x0a1010, transparent: true, opacity: 0.22, depthWrite: false, side: DoubleSide });
 
 export class Vehicle {
   readonly group = new Group();
@@ -166,18 +169,29 @@ export class Vehicle {
   }
 
   private buildModel(): void {
-    const body = new Mesh(new BoxGeometry(2.05, 0.58, 4.15), bodyMaterial); body.position.y = 0.42;
-    const nose = new Mesh(new BoxGeometry(1.86, 0.35, 1.08), bodyMaterial); nose.position.set(0, 0.69, -1.72);
-    const cabin = new Mesh(new BoxGeometry(1.72, 0.78, 1.85), glassMaterial); cabin.position.set(0, 1.04, 0.08); cabin.scale.set(0.92, 1, 1);
-    const roof = new Mesh(new BoxGeometry(1.58, 0.12, 1.55), bodyMaterial); roof.position.set(0, 1.49, 0.14);
-    const bumper = new Mesh(new BoxGeometry(1.78, 0.18, 0.15), darkMaterial); bumper.position.set(0, 0.25, 2.11);
+    const shadow = new Mesh(new CircleGeometry(1, 32), contactShadowMaterial);
+    shadow.rotation.x = -Math.PI / 2; shadow.scale.set(1.25, 2.25, 1); shadow.position.y = -0.595; shadow.renderOrder = 1;
+    this.visualRoot.add(shadow);
+    const body = new Mesh(new BoxGeometry(2.05, 0.58, 4.15), bodyMaterial); body.position.y = 0.2;
+    const nose = new Mesh(new BoxGeometry(1.86, 0.35, 1.08), bodyMaterial); nose.position.set(0, 0.47, -1.72);
+    const cabin = new Mesh(new BoxGeometry(1.72, 0.78, 1.85), glassMaterial); cabin.position.set(0, 0.82, 0.08); cabin.scale.set(0.92, 1, 1);
+    const roof = new Mesh(new BoxGeometry(1.58, 0.12, 1.55), bodyMaterial); roof.position.set(0, 1.27, 0.14);
+    const bumper = new Mesh(new BoxGeometry(1.78, 0.18, 0.15), trimMaterial); bumper.position.set(0, 0.03, 2.11);
+    const frontBumper = new Mesh(new BoxGeometry(1.7, 0.13, 0.12), trimMaterial); frontBumper.position.set(0, 0.05, -2.12);
+    const sillGeometry = new BoxGeometry(0.12, 0.2, 2.55);
+    for (const x of [-1.01, 1.01]) { const sill = new Mesh(sillGeometry, trimMaterial); sill.position.set(x, -0.02, 0.12); this.visualRoot.add(sill); }
     const lampGeometry = new BoxGeometry(0.45, 0.16, 0.08);
-    for (const x of [-0.64, 0.64]) { const lamp = new Mesh(lampGeometry, lightMaterial); lamp.position.set(x, 0.64, -2.11); this.visualRoot.add(lamp); }
-    this.visualRoot.add(body, nose, cabin, roof, bumper);
+    for (const x of [-0.64, 0.64]) {
+      const lamp = new Mesh(lampGeometry, lightMaterial); lamp.position.set(x, 0.42, -2.11); this.visualRoot.add(lamp);
+      const rearLamp = new Mesh(lampGeometry, rearLightMaterial); rearLamp.position.set(x, 0.34, 2.1); this.visualRoot.add(rearLamp);
+    }
+    this.visualRoot.add(body, nose, cabin, roof, bumper, frontBumper);
     const wheelGeometry = new CylinderGeometry(CONFIG.vehicle.wheelRadius, CONFIG.vehicle.wheelRadius, 0.26, 14); wheelGeometry.rotateZ(Math.PI / 2);
+    const rimGeometry = new CylinderGeometry(0.2, 0.2, 0.275, 12); rimGeometry.rotateZ(Math.PI / 2);
     for (const z of [-1.32, 1.34]) for (const x of [-1.08, 1.08]) {
-      const pivot = new Group(); pivot.position.set(x, 0.1, z);
-      const wheel = new Mesh(wheelGeometry, darkMaterial); wheel.castShadow = true; pivot.add(wheel); this.visualRoot.add(pivot);
+      const pivot = new Group(); pivot.position.set(x, -0.23, z);
+      const wheel = new Mesh(wheelGeometry, darkMaterial); wheel.castShadow = true;
+      const rim = new Mesh(rimGeometry, trimMaterial); wheel.add(rim); pivot.add(wheel); this.visualRoot.add(pivot);
       this.wheels.push(wheel); if (z < 0) this.frontPivots.push(pivot);
     }
     this.visualRoot.traverse((object) => { if (object instanceof Mesh) object.castShadow = true; });
