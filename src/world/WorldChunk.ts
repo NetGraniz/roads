@@ -24,13 +24,33 @@ function ribbonGeometry(segments: number): BufferGeometry {
   return geometry;
 }
 
+const TERRAIN_CROSS_SEGMENTS = 10;
+
+function terrainGeometry(longSegments: number, crossSegments: number): BufferGeometry {
+  const geometry = new BufferGeometry();
+  const row = crossSegments + 1;
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array((longSegments + 1) * row * 3), 3));
+  const indices: number[] = [];
+  for (let longitudinal = 0; longitudinal < longSegments; longitudinal++) {
+    for (let cross = 0; cross < crossSegments; cross++) {
+      const a = longitudinal * row + cross;
+      const b = a + 1;
+      const c = a + row;
+      const d = c + 1;
+      indices.push(a, b, c, c, b, d);
+    }
+  }
+  geometry.setIndex(indices);
+  return geometry;
+}
+
 export class WorldChunk {
   readonly group = new Group();
   private readonly road = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.road);
   private readonly leftShoulder = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.shoulder);
   private readonly rightShoulder = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.shoulder);
-  private readonly leftTerrain = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.grass);
-  private readonly rightTerrain = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.grass);
+  private readonly leftTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, TERRAIN_CROSS_SEGMENTS), materials.grass);
+  private readonly rightTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, TERRAIN_CROSS_SEGMENTS), materials.grass);
   private readonly dashes = new InstancedMesh(new BoxGeometry(0.16, 0.035, 3.2), materials.line, 12);
   private readonly edgeLines = new InstancedMesh(new BoxGeometry(0.12, 0.04, 3), materials.line, 48);
   private readonly trunks = new InstancedMesh(new CylinderGeometry(0.14, 0.22, 1.4, 6), materials.trunk, CONFIG.world.treeDensity);
@@ -59,8 +79,8 @@ export class WorldChunk {
     this.updateRibbon(this.road.geometry, start, -CONFIG.road.width / 2, CONFIG.road.width / 2, 0.02);
     this.updateRibbon(this.leftShoulder.geometry, start, -CONFIG.road.width / 2 - CONFIG.road.shoulderWidth, -CONFIG.road.width / 2, 0);
     this.updateRibbon(this.rightShoulder.geometry, start, CONFIG.road.width / 2, CONFIG.road.width / 2 + CONFIG.road.shoulderWidth, 0);
-    this.updateRibbon(this.leftTerrain.geometry, start, -CONFIG.world.terrainHalfWidth, -CONFIG.road.width / 2 - CONFIG.road.shoulderWidth, -0.04, true);
-    this.updateRibbon(this.rightTerrain.geometry, start, CONFIG.road.width / 2 + CONFIG.road.shoulderWidth, CONFIG.world.terrainHalfWidth, -0.04, true);
+    this.updateTerrain(this.leftTerrain.geometry, start, -CONFIG.world.terrainHalfWidth, -CONFIG.road.width / 2 - CONFIG.road.shoulderWidth);
+    this.updateTerrain(this.rightTerrain.geometry, start, CONFIG.road.width / 2 + CONFIG.road.shoulderWidth, CONFIG.world.terrainHalfWidth);
     this.updateMarkings(start);
     this.updateScenery(start);
   }
@@ -99,6 +119,36 @@ export class WorldChunk {
       }
       colors.needsUpdate = true;
     }
+  }
+
+  private updateTerrain(geometry: BufferGeometry, start: number, left: number, right: number): void {
+    const positions = geometry.getAttribute('position') as BufferAttribute;
+    const row = TERRAIN_CROSS_SEGMENTS + 1;
+    for (let longitudinal = 0; longitudinal <= CONFIG.road.chunkSegments; longitudinal++) {
+      const s = start + longitudinal / CONFIG.road.chunkSegments * CONFIG.road.chunkLength;
+      const sample = this.roadGenerator.sample(s, this.sampleA);
+      for (let cross = 0; cross <= TERRAIN_CROSS_SEGMENTS; cross++) {
+        const offset = left + (right - left) * cross / TERRAIN_CROSS_SEGMENTS;
+        const x = sample.position.x + sample.right.x * offset;
+        const z = sample.position.z + sample.right.z * offset;
+        positions.setXYZ(longitudinal * row + cross, x, this.roadGenerator.terrainHeight(x, z) - 0.04, z);
+      }
+    }
+    positions.needsUpdate = true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    let colors = geometry.getAttribute('color') as BufferAttribute | undefined;
+    if (!colors) {
+      colors = new BufferAttribute(new Float32Array(positions.count * 3), 3);
+      geometry.setAttribute('color', colors);
+    }
+    for (let i = 0; i < colors.count; i++) {
+      color.setHSL(0.27 + hash01(this.roadGenerator.seed, this.index, i) * 0.025, 0.26,
+        0.39 + hash01(this.roadGenerator.seed + 1, this.index, i) * 0.07);
+      colors.setXYZ(i, color.r, color.g, color.b);
+    }
+    colors.needsUpdate = true;
   }
 
   private setRoadInstance(mesh: InstancedMesh, i: number, s: number, lateral: number, scale: Vector3): void {

@@ -69,7 +69,9 @@ export class Vehicle {
     const targetYawRate = Math.abs(this.longitudinalVelocity) > 0.05
       ? this.longitudinalVelocity / config.wheelBase * Math.tan(this.steering) * (this.onRoad ? 1 : 0.72)
       : 0;
-    this.yawRate += (targetYawRate - this.yawRate) * (1 - Math.exp(-CONFIG.steering.yawResponse * dt));
+    const yawLimit = this.onRoad ? config.maxRoadYawRate : config.maxGrassYawRate;
+    const limitedYawRate = Math.max(-yawLimit, Math.min(yawLimit, targetYawRate));
+    this.yawRate += (limitedYawRate - this.yawRate) * (1 - Math.exp(-CONFIG.steering.yawResponse * dt));
     this.lateralVelocity -= this.yawRate * this.longitudinalVelocity * dt * 0.28;
     this.lateralVelocity *= Math.exp(-grip * dt);
     this.yaw += this.yawRate * dt;
@@ -86,6 +88,8 @@ export class Vehicle {
     this.lateralDistance = this.projection.lateralOffset;
     this.onRoad = Math.abs(this.lateralDistance) <= CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth * 0.35;
 
+    this.keepInsideTerrain(dt);
+
     const surfaceY = this.onRoad ? this.projection.position.y : this.road.terrainHeight(this.position.x, this.position.z);
     const targetY = surfaceY + config.groundOffset;
     this.position.y += (targetY - this.position.y) * (1 - Math.exp(-12 * dt));
@@ -100,7 +104,7 @@ export class Vehicle {
     this.visualRoot.rotation.z += (targetRoll - this.visualRoot.rotation.z) * (1 - Math.exp(-6 * dt));
     this.wheelRotation -= Math.sign(this.longitudinalVelocity) * distanceTravelled / config.wheelRadius;
     for (const wheel of this.wheels) wheel.rotation.x = this.wheelRotation;
-    for (const pivot of this.frontPivots) pivot.rotation.y = this.steering;
+    for (const pivot of this.frontPivots) pivot.rotation.y = -this.steering;
     this.speed = this.longitudinalVelocity;
 
     if (++this.safeTick >= 20) {
@@ -139,6 +143,27 @@ export class Vehicle {
 
   getForward(target: Vector3): Vector3 { return target.set(Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
   getRight(target: Vector3): Vector3 { return target.set(Math.cos(this.yaw), 0, Math.sin(this.yaw)); }
+
+  private keepInsideTerrain(dt: number): void {
+    const config = CONFIG.vehicle;
+    const lateral = this.projection.lateralOffset;
+    const absolute = Math.abs(lateral);
+    if (absolute <= config.terrainRecoveryStart) return;
+    const sign = Math.sign(lateral);
+    const overflow = absolute - config.terrainRecoveryStart;
+    const inwardSpeed = Math.min(12, 1.5 + overflow * 0.48);
+    this.position.addScaledVector(this.projection.right, -sign * inwardSpeed * dt);
+    this.longitudinalVelocity *= Math.exp(-(0.35 + overflow * 0.018) * dt);
+    this.lateralVelocity *= Math.exp(-2.5 * dt);
+    this.yawRate *= Math.exp(-2.2 * dt);
+    if (absolute > config.terrainHardLimit) {
+      this.position.addScaledVector(this.projection.right, -sign * (absolute - config.terrainHardLimit));
+    }
+    this.road.getClosestRoadSample(this.position, this.roadDistance, this.projection);
+    this.roadDistance = this.projection.roadDistance;
+    this.currentChunkIndex = this.projection.chunkIndex;
+    this.lateralDistance = this.projection.lateralOffset;
+  }
 
   private buildModel(): void {
     const body = new Mesh(new BoxGeometry(2.05, 0.58, 4.15), bodyMaterial); body.position.y = 0.42;

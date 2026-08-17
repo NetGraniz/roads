@@ -145,6 +145,8 @@ export class Game {
     this.renderer.domElement.dataset.progress = this.vehicle.roadDistance.toFixed(1);
     this.renderer.domElement.dataset.currentChunk = this.vehicle.currentChunkIndex.toString();
     this.renderer.domElement.dataset.activeRange = `${stats.activeStart}:${stats.activeEnd}`;
+    this.renderer.domElement.dataset.lateral = this.vehicle.lateralDistance.toFixed(2);
+    this.renderer.domElement.dataset.cameraDistance = cameraDistance.toFixed(2);
     if (!this.debugEnabled) return;
     this.ui.updateDebug([
       `FPS ${this.smoothedFps.toFixed(0)}  SPEED ${(this.vehicle.speed * 3.6).toFixed(1)} km/h`,

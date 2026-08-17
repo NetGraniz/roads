@@ -15,6 +15,9 @@ export class CameraController {
   private readonly desiredLook = new Vector3();
   private readonly lookTarget = new Vector3();
   private readonly forward = new Vector3();
+  private readonly vehicleForward = new Vector3();
+  private readonly cameraOffset = new Vector3();
+  private followYaw = 0;
   private initialized = false;
 
   constructor(readonly camera: PerspectiveCamera, private readonly road: RoadGenerator) {}
@@ -25,6 +28,7 @@ export class CameraController {
   }
 
   update(dt: number, vehicle: Vehicle): void {
+    this.updateFollowYaw(dt, vehicle.yaw);
     this.calculateTargets(vehicle);
     const distance = this.camera.position.distanceTo(vehicle.position);
     if (!this.initialized || distance > CONFIG.camera.teleportThreshold) {
@@ -37,6 +41,7 @@ export class CameraController {
       this.camera.position.lerp(this.desiredPosition, positionAlpha);
       this.lookTarget.lerp(this.desiredLook, lookAlpha);
     }
+    this.constrainChasePosition(vehicle);
     const floor = this.road.terrainHeight(this.camera.position.x, this.camera.position.z) + CONFIG.camera.terrainClearance;
     if (this.camera.position.y < floor) this.camera.position.y += (floor - this.camera.position.y) * (1 - Math.exp(-12 * dt));
     this.camera.lookAt(this.lookTarget);
@@ -48,6 +53,7 @@ export class CameraController {
   }
 
   snapTo(vehicle: Vehicle): void {
+    this.followYaw = vehicle.yaw;
     this.calculateTargets(vehicle);
     this.camera.position.copy(this.desiredPosition);
     this.lookTarget.copy(this.desiredLook);
@@ -66,12 +72,45 @@ export class CameraController {
 
   private calculateTargets(vehicle: Vehicle): void {
     const mode = MODES[this.mode];
-    vehicle.getForward(this.forward);
+    this.forward.set(Math.sin(this.followYaw), 0, -Math.cos(this.followYaw));
+    vehicle.getForward(this.vehicleForward);
     this.desiredPosition.copy(vehicle.position)
       .addScaledVector(this.forward, -mode.distance)
       .setY(vehicle.position.y + mode.height);
     this.desiredLook.copy(vehicle.position)
-      .addScaledVector(this.forward, mode.lookAhead)
+      .addScaledVector(this.vehicleForward, mode.lookAhead)
       .setY(vehicle.position.y + mode.lookHeight);
   }
+
+  private updateFollowYaw(dt: number, vehicleYaw: number): void {
+    if (!this.initialized) { this.followYaw = vehicleYaw; return; }
+    const error = this.wrapAngle(vehicleYaw - this.followYaw);
+    this.followYaw += error * (1 - Math.exp(-CONFIG.camera.yawDamping * dt));
+    const remaining = this.wrapAngle(vehicleYaw - this.followYaw);
+    if (Math.abs(remaining) > CONFIG.camera.maxYawLag) {
+      this.followYaw = vehicleYaw - Math.sign(remaining) * CONFIG.camera.maxYawLag;
+    }
+  }
+
+  private constrainChasePosition(vehicle: Vehicle): void {
+    if (this.mode === 2) return;
+    const mode = MODES[this.mode];
+    this.cameraOffset.copy(this.camera.position).sub(vehicle.position);
+    const horizontalDistance = Math.hypot(this.cameraOffset.x, this.cameraOffset.z);
+    const maxDistance = mode.distance * 1.25;
+    if (horizontalDistance > maxDistance) {
+      const scale = maxDistance / horizontalDistance;
+      this.camera.position.x = vehicle.position.x + this.cameraOffset.x * scale;
+      this.camera.position.z = vehicle.position.z + this.cameraOffset.z * scale;
+      this.cameraOffset.x *= scale;
+      this.cameraOffset.z *= scale;
+    }
+    vehicle.getForward(this.vehicleForward);
+    if (this.cameraOffset.dot(this.vehicleForward) > -mode.distance * 0.35) {
+      this.camera.position.x = vehicle.position.x - this.forward.x * mode.distance;
+      this.camera.position.z = vehicle.position.z - this.forward.z * mode.distance;
+    }
+  }
+
+  private wrapAngle(angle: number): number { return MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI; }
 }
