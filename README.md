@@ -1,0 +1,84 @@
+# Quiet Mile
+
+Quiet Mile is an original open-source 3D browser game about an unhurried, endless drive through a procedurally generated low-poly landscape. There are no races, scores, missions, ads, analytics, cookies, API keys, or network requests during play.
+
+The road, terrain, car, vegetation, rocks, road markings, and sound are created in code. The project does not contain downloaded media assets.
+
+![Quiet Mile gameplay](preview.png)
+
+## Quick start
+
+Requirements: Node.js 20.19+ or 22.12+ and npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Vite prints the local address. Open it in a modern browser and press **START DRIVE**.
+
+Production build:
+
+```bash
+npm run build
+```
+
+The static output is written to `dist/`. To inspect it locally, run `npm run preview`.
+
+## Controls
+
+Desktop:
+
+- `W` / `ArrowUp` — accelerate
+- `S` / `ArrowDown` — brake, then reverse at very low speed
+- `A` / `ArrowLeft`, `D` / `ArrowRight` — steer
+- `Space` — brake
+- `P` — toggle autopilot
+- `R` — return to the nearest road point
+- `M` — mute or unmute procedural audio
+- `C` — switch between chase and near-hood cameras
+
+On touch devices, the game displays a wide steering surface on the left and large throttle/brake controls on the right, plus **AUTO** and **RESET** buttons. Landscape orientation is recommended but portrait remains usable.
+
+Manual throttle, braking, or steering automatically disengages autopilot. This makes taking control immediate and predictable.
+
+## Procedural world
+
+The centerline is a deterministic, smooth mathematical curve based on one seed. Its world-space Z coordinate always advances, which prevents self-intersections; low-frequency components create gradual corners and elevation changes. Every seed reproduces the same drive.
+
+The visible world is a fixed pool of road/terrain chunks. As the car advances, chunks behind it are regenerated ahead in place. The scene therefore keeps a constant number of meshes, instanced objects, geometries, and materials during an endless drive. Trees, rocks, posts, and markings use `InstancedMesh`.
+
+## Architecture
+
+- `src/game` — main loop, renderer, scene, resize handling, damped cameras
+- `src/world` — deterministic road function, chunk pool, terrain and scenery generation
+- `src/vehicle` — procedural car model, lightweight vehicle dynamics, autopilot
+- `src/input` — keyboard and Pointer Events input
+- `src/audio` — synthesized engine, tire, and wind layers
+- `src/ui` — start screen and responsive HUD
+- `src/config` — centralized tuning values
+
+The physics use a small bicycle-style steering model with speed-sensitive steering, rolling/aerodynamic drag, lateral grip, and increased off-road resistance. Autopilot uses a speed-dependent look-ahead target and slows for upcoming curvature.
+
+For a constant-pool sanity check in development, run `window.__quietMileDiagnostics()` in DevTools before and after a long drive. The chunk and scene-object counts remain unchanged.
+
+## Deployment to Cloudflare Pages
+
+This is a static Vite application and needs no Workers, Pages Functions, database, secrets, or environment variables.
+
+1. Push the project to a GitHub repository.
+2. In the Cloudflare dashboard, open **Workers & Pages**, choose **Create application**, then **Pages** and connect the repository.
+3. Select the production branch (usually `main`).
+4. Set **Build command** to `npm run build`.
+5. Set **Build output directory** to `dist`.
+6. Save and deploy. Cloudflare Pages will build a new deployment after subsequent pushes to the production branch.
+
+The app is configured for the site root (`/`) and all runtime dependencies are bundled locally.
+
+## CI and privacy
+
+`.github/workflows/ci.yml` runs `npm ci`, strict TypeScript type checking, and a production build for pushes and pull requests. The repository stores no secrets and the game makes no external runtime requests.
+
+## License
+
+Original project code is available under the [MIT License](LICENSE). Runtime and build dependencies use permissive licenses suitable for commercial use; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
