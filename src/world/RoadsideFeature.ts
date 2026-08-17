@@ -1,11 +1,10 @@
 import {
-  BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, Vector3
+  BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial
 } from 'three';
-import { CONFIG } from '../config/gameConfig';
-import { hash01 } from './SeededRandom';
-import type { RoadGenerator, RoadSample } from './RoadGenerator';
+import type { RoadGenerator, RoadsideFeaturePlacement, RoadsideFeatureType } from './RoadGenerator';
 
 const padMaterial = new MeshStandardMaterial({ color: 0x57584f, roughness: 1 });
+const foundationMaterial = new MeshStandardMaterial({ color: 0x526f43, roughness: 1 });
 const wallMaterial = new MeshStandardMaterial({ color: 0xb7a980, roughness: 0.88 });
 const roofMaterial = new MeshStandardMaterial({ color: 0x315247, roughness: 0.78, metalness: 0.12 });
 const canopyMaterial = new MeshStandardMaterial({ color: 0xd5d0ba, roughness: 0.72 });
@@ -14,21 +13,18 @@ const pumpMaterial = new MeshStandardMaterial({ color: 0x54746c, roughness: 0.66
 const woodMaterial = new MeshStandardMaterial({ color: 0x654b33, roughness: 0.94 });
 const lightMaterial = new MeshStandardMaterial({ color: 0xe1b764, emissive: 0x5c3d10, emissiveIntensity: 0.25 });
 
-export type RoadsideFeatureType = 'none' | 'station' | 'rest';
-
 export class RoadsideFeature {
   readonly group = new Group();
   private readonly station = new Group();
   private readonly rest = new Group();
-  private readonly sample: RoadSample;
-  private readonly position = new Vector3();
+  private readonly placement: RoadsideFeaturePlacement;
   private type: RoadsideFeatureType = 'none';
   private lodVisible = true;
   private roadDistance = -Infinity;
   private lateralPosition = 0;
 
   constructor(private readonly road: RoadGenerator) {
-    this.sample = road.createSample();
+    this.placement = road.createRoadsideFeaturePlacement();
     this.buildStation();
     this.buildRestStop();
     this.group.add(this.station, this.rest);
@@ -42,27 +38,19 @@ export class RoadsideFeature {
     });
   }
 
-  update(chunkIndex: number, chunkStart: number): void {
-    const roll = chunkIndex < 3 ? 1 : hash01(this.road.seed + 901, chunkIndex, 0);
-    this.type = roll < 0.045 ? 'station' : roll < 0.115 ? 'rest' : 'none';
+  update(chunkIndex: number, _chunkStart: number): void {
+    this.road.getRoadsideFeaturePlacement(chunkIndex, this.placement);
+    this.type = this.placement.type;
     this.station.visible = this.type === 'station';
     this.rest.visible = this.type === 'rest';
     this.group.visible = this.type !== 'none' && this.lodVisible;
     if (this.type === 'none') return;
 
-    const distance = chunkStart + CONFIG.road.chunkLength *
-      (0.28 + hash01(this.road.seed + 902, chunkIndex, 1) * 0.44);
-    const side = hash01(this.road.seed + 903, chunkIndex, 2) > 0.5 ? 1 : -1;
-    const lateral = side * (this.type === 'station' ? 17.2 : 15.2);
-    this.roadDistance = distance;
-    this.lateralPosition = lateral;
-    this.road.sample(distance, this.sample);
-    this.position.copy(this.sample.position).addScaledVector(this.sample.right, lateral);
-    this.position.y = this.road.terrainHeight(this.position.x, this.position.z);
-    this.group.position.copy(this.position);
-    this.group.rotation.set(0, this.sample.heading + (side < 0 ? Math.PI : 0), 0);
-    const scale = 0.92 + hash01(this.road.seed + 904, chunkIndex, 3) * 0.14;
-    this.group.scale.setScalar(scale);
+    this.roadDistance = this.placement.roadDistance;
+    this.lateralPosition = this.placement.lateralPosition;
+    this.group.position.copy(this.placement.position);
+    this.group.rotation.set(0, this.placement.heading, 0);
+    this.group.scale.setScalar(1);
   }
 
   setLod(distanceInChunks: number): void {
@@ -86,7 +74,10 @@ export class RoadsideFeature {
   }
 
   private buildStation(): void {
+    this.addBox(this.station, [19, 1.4, 20], [0, -0.72, 0], foundationMaterial);
     this.addBox(this.station, [19, 0.12, 20], [0, 0.02, 0], padMaterial);
+    this.addBox(this.station, [2.2, 1.4, 8.4], [-9.9, -0.72, 0], foundationMaterial);
+    this.addBox(this.station, [2.2, 0.12, 8.4], [-9.9, 0.02, 0], padMaterial);
     this.addBox(this.station, [8, 3.2, 6.4], [4.6, 1.62, 3.8], wallMaterial);
     this.addBox(this.station, [8.8, 0.28, 7.2], [4.6, 3.35, 3.8], roofMaterial);
     this.addBox(this.station, [8.4, 0.3, 6.2], [-3.1, 3.15, -1.5], canopyMaterial);
@@ -105,7 +96,10 @@ export class RoadsideFeature {
   }
 
   private buildRestStop(): void {
+    this.addBox(this.rest, [16, 1.4, 17], [0, -0.72, 0], foundationMaterial);
     this.addBox(this.rest, [16, 0.1, 17], [0, 0.015, 0], padMaterial);
+    this.addBox(this.rest, [1.8, 1.4, 8.4], [-8.15, -0.72, 0], foundationMaterial);
+    this.addBox(this.rest, [1.8, 0.1, 8.4], [-8.15, 0.015, 0], padMaterial);
     this.addBox(this.rest, [7.2, 0.28, 5.4], [2.7, 2.65, 1.4], roofMaterial);
     for (const x of [-0.1, 5.5]) for (const z of [-0.5, 3.3]) {
       this.addBox(this.rest, [0.18, 2.6, 0.18], [x, 1.3, z], woodMaterial);

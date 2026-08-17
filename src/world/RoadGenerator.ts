@@ -17,12 +17,32 @@ export interface RoadProjection extends RoadSample {
   lateralOffset: number;
 }
 
+export type RoadsideFeatureType = 'none' | 'station' | 'rest';
+
+export interface RoadsideFeaturePlacement {
+  type: RoadsideFeatureType;
+  position: Vector3;
+  roadDistance: number;
+  lateralPosition: number;
+  heading: number;
+  side: number;
+}
+
+export interface GroundSurface {
+  height: number;
+  paved: boolean;
+}
+
 export class RoadGenerator {
   private readonly phases: number[];
+  private readonly featureSample: RoadSample;
+  private readonly featurePlacement: RoadsideFeaturePlacement;
   private originOffsetZ = 0;
 
   constructor(readonly seed: number = CONFIG.seed) {
     this.phases = [0, 1, 2, 3, 4].map((i) => hash01(seed, i) * Math.PI * 2);
+    this.featureSample = this.createSample();
+    this.featurePlacement = this.createRoadsideFeaturePlacement();
   }
 
   createSample(): RoadSample {
@@ -31,6 +51,26 @@ export class RoadGenerator {
 
   createProjection(): RoadProjection {
     return { ...this.createSample(), roadDistance: 0, chunkIndex: 0, lateralOffset: 0 };
+  }
+
+  createRoadsideFeaturePlacement(): RoadsideFeaturePlacement {
+    return { type: 'none', position: new Vector3(), roadDistance: 0, lateralPosition: 0, heading: 0, side: 1 };
+  }
+
+  getRoadsideFeaturePlacement(chunkIndex: number, target: RoadsideFeaturePlacement): boolean {
+    const roll = chunkIndex < 3 ? 1 : hash01(this.seed + 901, chunkIndex, 0);
+    target.type = roll < 0.045 ? 'station' : roll < 0.115 ? 'rest' : 'none';
+    if (target.type === 'none') return false;
+    target.roadDistance = chunkIndex * CONFIG.road.chunkLength + CONFIG.road.chunkLength *
+      (0.28 + hash01(this.seed + 902, chunkIndex, 1) * 0.44);
+    target.side = hash01(this.seed + 903, chunkIndex, 2) > 0.5 ? 1 : -1;
+    target.lateralPosition = target.side * (target.type === 'station' ? 17.2 : 15.2);
+    const sample = this.sample(target.roadDistance, this.featureSample);
+    target.position.copy(sample.position).addScaledVector(sample.right, target.lateralPosition);
+    // Roadside pads share the road's elevation so the connector stays gently driveable.
+    target.position.y = sample.position.y - 0.02;
+    target.heading = sample.heading + (target.side < 0 ? Math.PI : 0);
+    return true;
   }
 
   sample(s: number, target = this.createSample()): RoadSample {
@@ -76,16 +116,39 @@ export class RoadGenerator {
   }
 
   terrainHeight(x: number, renderZ: number): number {
+    let result = this.naturalTerrainHeight(x, renderZ);
+    result = this.flattenStartArea(x, renderZ, result);
     const s = Math.max(0, this.originOffsetZ - renderZ);
-    const roadX = this.x(s);
-    const base = this.height(s);
-    const distance = Math.abs(x - roadX);
-    const groundedRoadEdge = CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth;
-    const blend = Math.min(1, Math.max(0, (distance - groundedRoadEdge) / 18));
-    const logicalZ = renderZ - this.originOffsetZ;
-    const hills = 4.2 * Math.sin(x * 0.031 + logicalZ * 0.012 + this.phases[3])
-      + 2.4 * Math.sin(x * 0.073 - logicalZ * 0.019 + this.phases[4]);
-    return base - 0.02 + hills * blend;
+    const centerChunk = Math.floor(s / CONFIG.road.chunkLength);
+    for (let chunk = Math.max(3, centerChunk - 1); chunk <= centerChunk + 1; chunk++) {
+      if (!this.getRoadsideFeaturePlacement(chunk, this.featurePlacement)) continue;
+      const signedDistance = this.roadsideShapeDistance(x, renderZ, this.featurePlacement);
+      if (signedDistance >= 8) continue;
+      const weight = signedDistance <= 0 ? 1 : this.smoothstep(1 - signedDistance / 8);
+      result += (this.featurePlacement.position.y - result) * weight;
+    }
+    return result;
+  }
+
+  getDrivingSurface(x: number, renderZ: number, target: GroundSurface): GroundSurface {
+    target.height = this.terrainHeight(x, renderZ);
+    target.paved = false;
+    if (this.startAreaShapeDistance(x, renderZ) <= 0) {
+      target.height = this.sample(0, this.featureSample).position.y + 0.04;
+      target.paved = true;
+      return target;
+    }
+    const s = Math.max(0, this.originOffsetZ - renderZ);
+    const centerChunk = Math.floor(s / CONFIG.road.chunkLength);
+    for (let chunk = Math.max(3, centerChunk - 1); chunk <= centerChunk + 1; chunk++) {
+      if (!this.getRoadsideFeaturePlacement(chunk, this.featurePlacement)) continue;
+      if (this.roadsideShapeDistance(x, renderZ, this.featurePlacement) <= 0) {
+        target.height = this.featurePlacement.position.y + 0.08;
+        target.paved = true;
+        return target;
+      }
+    }
+    return target;
   }
 
   getMaximumRoadGroundGap(maxDistance = 10_000): number {
@@ -106,8 +169,96 @@ export class RoadGenerator {
     return maximum;
   }
 
+  runRoadsideSurfaceProbe(maxChunks = 120): boolean {
+    const placement = this.createRoadsideFeaturePlacement();
+    const surface: GroundSurface = { height: 0, paved: false };
+    const sample = this.createSample();
+    const point = new Vector3();
+    let found = 0;
+    for (let chunk = 3; chunk <= maxChunks; chunk++) {
+      if (!this.getRoadsideFeaturePlacement(chunk, placement)) continue;
+      found++;
+      this.getDrivingSurface(placement.position.x, placement.position.z, surface);
+      if (!surface.paved || Math.abs(surface.height - (placement.position.y + 0.08)) > 0.01) return false;
+      this.sample(placement.roadDistance, sample);
+      const halfWidth = placement.type === 'station' ? 9.5 : 8;
+      point.copy(placement.position).addScaledVector(sample.right, placement.side * (-halfWidth - 0.35));
+      this.getDrivingSurface(point.x, point.z, surface);
+      if (!surface.paved) return false;
+    }
+    return found >= 4;
+  }
+
   shiftOrigin(deltaZ: number): void { this.originOffsetZ += deltaZ; }
   getOriginOffsetZ(): number { return this.originOffsetZ; }
+
+  private naturalTerrainHeight(x: number, renderZ: number): number {
+    const s = Math.max(0, this.originOffsetZ - renderZ);
+    const roadX = this.x(s);
+    const base = this.height(s);
+    const distance = Math.abs(x - roadX);
+    const groundedRoadEdge = CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth;
+    const blend = Math.min(1, Math.max(0, (distance - groundedRoadEdge) / 18));
+    const logicalZ = renderZ - this.originOffsetZ;
+    const hills = 4.2 * Math.sin(x * 0.031 + logicalZ * 0.012 + this.phases[3])
+      + 2.4 * Math.sin(x * 0.073 - logicalZ * 0.019 + this.phases[4]);
+    return base - 0.02 + hills * blend;
+  }
+
+  private flattenStartArea(x: number, renderZ: number, naturalHeight: number): number {
+    const distance = this.startAreaShapeDistance(x, renderZ);
+    if (distance >= 10) return naturalHeight;
+    const targetHeight = this.sample(0, this.featureSample).position.y - 0.02;
+    const weight = distance <= 0 ? 1 : this.smoothstep(1 - distance / 10);
+    return naturalHeight + (targetHeight - naturalHeight) * weight;
+  }
+
+  private startAreaShapeDistance(x: number, renderZ: number): number {
+    const sample = this.sample(0, this.featureSample);
+    const forwardX = sample.tangent.x / Math.hypot(sample.tangent.x, sample.tangent.z);
+    const forwardZ = sample.tangent.z / Math.hypot(sample.tangent.x, sample.tangent.z);
+    const centerX = sample.position.x - forwardX * 14;
+    const centerZ = sample.position.z - forwardZ * 14;
+    const dx = x - centerX;
+    const dz = renderZ - centerZ;
+    const localX = dx * sample.right.x + dz * sample.right.z;
+    const localZ = -(dx * forwardX + dz * forwardZ);
+    return Math.min(
+      this.rectangleDistance(localX, localZ - 7, 15, 21),
+      this.rectangleDistance(localX, localZ + 19, 4.6, 11)
+    );
+  }
+
+  private roadsideShapeDistance(x: number, renderZ: number, placement: RoadsideFeaturePlacement): number {
+    const sample = this.sample(placement.roadDistance, this.featureSample);
+    const horizontalLength = Math.hypot(sample.tangent.x, sample.tangent.z);
+    const forwardX = sample.tangent.x / horizontalLength;
+    const forwardZ = sample.tangent.z / horizontalLength;
+    const dx = x - placement.position.x;
+    const dz = renderZ - placement.position.z;
+    const localX = (dx * sample.right.x + dz * sample.right.z) * placement.side;
+    const localZ = -(dx * forwardX + dz * forwardZ) * placement.side;
+    const halfWidth = placement.type === 'station' ? 9.5 : 8;
+    const halfDepth = placement.type === 'station' ? 10 : 8.5;
+    const roadEdge = -Math.abs(placement.lateralPosition) + CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth;
+    const connectorCenter = (roadEdge - halfWidth) * 0.5;
+    const connectorHalfWidth = Math.abs(roadEdge + halfWidth) * 0.5 + 0.5;
+    return Math.min(
+      this.rectangleDistance(localX, localZ, halfWidth, halfDepth),
+      this.rectangleDistance(localX - connectorCenter, localZ, connectorHalfWidth, 4.2)
+    );
+  }
+
+  private rectangleDistance(x: number, z: number, halfWidth: number, halfDepth: number): number {
+    const dx = Math.abs(x) - halfWidth;
+    const dz = Math.abs(z) - halfDepth;
+    return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0);
+  }
+
+  private smoothstep(value: number): number {
+    const clamped = Math.min(1, Math.max(0, value));
+    return clamped * clamped * (3 - 2 * clamped);
+  }
 
   private distanceSquared2D(position: Vector3, distance: number): number {
     const dx = position.x - this.x(distance);

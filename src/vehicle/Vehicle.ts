@@ -1,6 +1,6 @@
 import { Group, MathUtils, Vector3 } from 'three';
 import { CONFIG, VEHICLE_CONFIG } from '../config/gameConfig';
-import type { RoadGenerator, RoadProjection, RoadSample } from '../world/RoadGenerator';
+import type { GroundSurface, RoadGenerator, RoadProjection, RoadSample } from '../world/RoadGenerator';
 import type { VehicleControls } from './VehicleControls';
 import { VehicleModel } from './VehicleModel';
 
@@ -34,6 +34,7 @@ export class Vehicle implements VehicleState {
   private readonly visualRoot = new Group();
   private readonly vehicleModel = new VehicleModel();
   private readonly resetSample: RoadSample;
+  private readonly groundSurface: GroundSurface = { height: 0, paved: false };
   private readonly forward = new Vector3();
   private readonly right = new Vector3();
   private wheelRotation = 0;
@@ -115,10 +116,12 @@ export class Vehicle implements VehicleState {
     this.roadDistance = this.projection.roadDistance;
     this.currentChunkIndex = this.projection.chunkIndex;
     this.lateralDistance = this.projection.lateralOffset;
-    this.onRoad = Math.abs(this.lateralDistance) <= CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth * 0.35;
+    const onCarriageway = Math.abs(this.lateralDistance) <= CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth * 0.35;
     this.keepInsideTerrain(dt);
 
-    const surfaceY = this.onRoad ? this.projection.position.y : this.road.terrainHeight(this.position.x, this.position.z);
+    this.road.getDrivingSurface(this.position.x, this.position.z, this.groundSurface);
+    this.onRoad = onCarriageway || this.groundSurface.paved;
+    const surfaceY = onCarriageway ? this.projection.position.y : this.groundSurface.height;
     this.position.y += (surfaceY + config.groundOffset - this.position.y) * (1 - Math.exp(-12 * dt));
     this.group.position.copy(this.position);
     this.group.rotation.y = this.heading;
@@ -162,6 +165,18 @@ export class Vehicle implements VehicleState {
     this.visualRoot.rotation.set(0, 0, 0);
   }
 
+  placeForInspection(roadDistance: number, lateralOffset: number): void {
+    this.reset(roadDistance);
+    this.position.addScaledVector(this.projection.right, lateralOffset);
+    this.road.getDrivingSurface(this.position.x, this.position.z, this.groundSurface);
+    const onCarriageway = Math.abs(lateralOffset) <= CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth * 0.35;
+    const surfaceHeight = onCarriageway ? this.projection.position.y : this.groundSurface.height;
+    this.position.y = surfaceHeight + VEHICLE_CONFIG.groundOffset;
+    this.lateralDistance = lateralOffset;
+    this.onRoad = onCarriageway || this.groundSurface.paved;
+    this.group.position.copy(this.position);
+  }
+
   shiftOrigin(deltaZ: number): void {
     this.position.z += deltaZ;
     this.projection.position.z += deltaZ;
@@ -176,7 +191,7 @@ export class Vehicle implements VehicleState {
     const sample = this.road.sample(0, this.resetSample);
     this.forward.set(sample.tangent.x, 0, sample.tangent.z).normalize();
     this.position.copy(sample.position).addScaledVector(this.forward, -14);
-    this.position.y = sample.position.y + VEHICLE_CONFIG.groundOffset;
+    this.position.y = sample.position.y + 0.04 + VEHICLE_CONFIG.groundOffset;
     this.heading = sample.heading;
     this.roadDistance = this.lastSafeRoadDistance = 0;
     this.currentChunkIndex = 0;

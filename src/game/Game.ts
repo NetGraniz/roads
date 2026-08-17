@@ -38,8 +38,14 @@ export class Game {
   private worldInvariantFailures = 0;
 
   constructor(root: HTMLElement) {
-    const debugDistance = Number(new URLSearchParams(location.search).get('debugDistance'));
-    if (import.meta.env.DEV && Number.isFinite(debugDistance) && debugDistance > 0) this.vehicle.reset(debugDistance);
+    const query = new URLSearchParams(location.search);
+    const debugDistance = Number(query.get('debugDistance'));
+    const debugLateralValue = query.get('debugLateral');
+    const debugLateral = Number(debugLateralValue);
+    if (import.meta.env.DEV && Number.isFinite(debugDistance) && debugDistance > 0) {
+      if (debugLateralValue !== null && Number.isFinite(debugLateral)) this.vehicle.placeForInspection(debugDistance, debugLateral);
+      else this.vehicle.reset(debugDistance);
+    }
     this.ui = new UI(root, {
       start: () => this.start(), toggleAuto: () => this.toggleAuto(), reset: () => this.reset(),
       toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle(this.vehicle),
@@ -72,6 +78,7 @@ export class Game {
       const roadGroundGap = this.world.road.getMaximumRoadGroundGap();
       this.renderer.domElement.dataset.roadGroundGap = roadGroundGap.toFixed(3);
       this.renderer.domElement.dataset.roadGroundProbe = roadGroundGap < 0.25 ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.roadsideSurfaceProbe = this.world.road.runRoadsideSurfaceProbe() ? 'passed' : 'failed';
       const physicsResults = runVehiclePhysicsProbe();
       this.renderer.domElement.dataset.physicsProbe = Object.values(physicsResults).every(Boolean) ? 'passed' : 'failed';
       this.renderer.domElement.dataset.physicsResults = JSON.stringify(physicsResults);
@@ -186,7 +193,9 @@ export class Game {
     this.renderer.domElement.dataset.lateral = this.vehicle.lateralDistance.toFixed(2);
     this.renderer.domElement.dataset.cameraDistance = cameraDistance.toFixed(2);
     this.renderer.domElement.dataset.positionX = this.vehicle.position.x.toFixed(3);
+    this.renderer.domElement.dataset.positionY = this.vehicle.position.y.toFixed(3);
     this.renderer.domElement.dataset.positionZ = this.vehicle.position.z.toFixed(3);
+    this.renderer.domElement.dataset.onPavedSurface = this.vehicle.onRoad ? 'true' : 'false';
     this.renderer.domElement.dataset.heading = this.vehicle.heading.toFixed(5);
     this.renderer.domElement.dataset.steeringAngle = this.vehicle.steeringAngle.toFixed(5);
     this.renderer.domElement.dataset.speed = this.vehicle.speed.toFixed(3);

@@ -28,6 +28,7 @@ function simulate(vehicle: Vehicle, controls: VehicleControls, seconds: number):
 
 function vehicleAtSpeed(road: RoadGenerator, speed: number): Vehicle {
   const vehicle = new Vehicle(road);
+  vehicle.reset(100);
   vehicle.getForwardVector(vehicle.velocity).multiplyScalar(speed);
   return vehicle;
 }
@@ -35,6 +36,7 @@ function vehicleAtSpeed(road: RoadGenerator, speed: number): Vehicle {
 function renderRateResult(rate: number): { position: Vector3; speed: number; heading: number } {
   const road = new RoadGenerator(91_733);
   const vehicle = new Vehicle(road);
+  vehicle.reset(100);
   const controls: VehicleControls = { throttle: 0.72, brake: 0, steering: 0.28 };
   let accumulator = 0;
   for (let frame = 0; frame < rate * 6; frame++) {
@@ -49,14 +51,14 @@ function renderRateResult(rate: number): { position: Vector3; speed: number; hea
 
 export function runVehiclePhysicsProbe(): PhysicsProbeResults {
   const road = new RoadGenerator(91_733);
-  const straight = new Vehicle(road);
+  const straight = vehicleAtSpeed(road, 0);
   const start = straight.position.clone();
   const initialForward = straight.getForwardVector(new Vector3()).clone();
   const initialRight = straight.getRightVector(new Vector3()).clone();
   simulate(straight, { throttle: 1, brake: 0, steering: 0 }, 3);
   const displacement = straight.position.clone().sub(start);
 
-  const stopped = new Vehicle(road);
+  const stopped = vehicleAtSpeed(road, 0);
   const stoppedHeading = stopped.heading;
   simulate(stopped, { throttle: 0, brake: 0, steering: 1 }, 1);
 
@@ -81,7 +83,7 @@ export function runVehiclePhysicsProbe(): PhysicsProbeResults {
 
   const braking = vehicleAtSpeed(road, 20);
   simulate(braking, { throttle: 0, brake: 1, steering: 0 }, 1);
-  const reverse = new Vehicle(road);
+  const reverse = vehicleAtSpeed(road, 0);
   simulate(reverse, { throttle: 0, brake: 1, steering: 0 }, 2);
 
   const sCurve = vehicleAtSpeed(road, 19);
@@ -90,7 +92,7 @@ export function runVehiclePhysicsProbe(): PhysicsProbeResults {
   simulate(sCurve, { throttle: 0.25, brake: 0, steering: 0.72 }, 0.7);
   simulate(sCurve, idle, 0.35);
 
-  const autopilotVehicle = new Vehicle(road);
+  const autopilotVehicle = vehicleAtSpeed(road, 0);
   const autopilot = new AutopilotController(road);
   const beforePosition = autopilotVehicle.position.clone();
   const beforeHeading = autopilotVehicle.heading;
