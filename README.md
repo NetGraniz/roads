@@ -75,6 +75,10 @@ This is a static Vite application and needs no Workers, Pages Functions, databas
 
 The app is configured for the site root (`/`) and all runtime dependencies are bundled locally.
 
+### Cloudflare Workers Static Assets
+
+The repository also includes `wrangler.jsonc` for deployments created as a Cloudflare Worker with static assets. In that configuration use `npm run build` as the build command and `npx wrangler deploy` as the deploy command. Wrangler uploads `dist/` directly; no Worker script, backend, observability, bindings, or runtime API is used.
+
 ## CI and privacy
 
 `.github/workflows/ci.yml` runs `npm ci`, strict TypeScript type checking, and a production build for pushes and pull requests. The repository stores no secrets and the game makes no external runtime requests.
