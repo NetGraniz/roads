@@ -26,6 +26,8 @@ h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .
 .start-button:hover { transform: translateY(-2px); background: #e4f6aa; }
 .start-card > small { display: block; margin-top: 14px; opacity: .5; font-size: .7rem; }
 .orientation-hint { display: none; }
+.debug-panel { display: none; position: absolute; z-index: 4; top: 92px; left: max(28px, env(safe-area-inset-left)); margin: 0; padding: 14px 16px; border-radius: 12px; color: #dff7ea; background: #10272bd9; font: 600 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; pointer-events: none; white-space: pre; }
+.debug-panel.visible { display: block; }
 @media (pointer: coarse) {
   .top-actions { display: none; } .speed { bottom: auto; top: max(24px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); }
   .speed strong { font-size: 2.6rem; } .status { top: max(76px, calc(env(safe-area-inset-top) + 54px)); left: 50%; transform: translateX(-50%); }

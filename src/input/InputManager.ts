@@ -1,5 +1,11 @@
 export interface ControlState { throttle: number; brake: number; steer: number }
-export interface InputActions { toggleAutopilot: () => void; reset: () => void; toggleMute: () => void; toggleCamera: () => void }
+export interface InputActions {
+  toggleAutopilot: () => void;
+  reset: () => void;
+  toggleMute: () => void;
+  toggleCamera: () => void;
+  toggleDebug: () => void;
+}
 
 const blockedKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
@@ -16,11 +22,15 @@ export class InputManager {
     addEventListener('blur', () => this.keys.clear());
   }
 
-  update(): ControlState {
-    const keySteer = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
-    this.control.steer = Math.abs(this.touchSteer) > 0.01 ? this.touchSteer : keySteer;
-    this.control.throttle = Math.max(this.touchThrottle, this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
-    this.control.brake = Math.max(this.touchBrake, this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.keys.has('Space') ? 1 : 0);
+  update(dt: number): ControlState {
+    const keySteer = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0)
+      - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+    const targetSteer = Math.abs(this.touchSteer) > 0.01 ? this.touchSteer : keySteer;
+    const targetThrottle = Math.max(this.touchThrottle, this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
+    const targetBrake = Math.max(this.touchBrake, this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.keys.has('Space') ? 1 : 0);
+    this.control.steer = this.damp(this.control.steer, targetSteer, targetSteer === 0 ? 10 : 7, dt);
+    this.control.throttle = this.damp(this.control.throttle, targetThrottle, 9, dt);
+    this.control.brake = this.damp(this.control.brake, targetBrake, 12, dt);
     return this.control;
   }
 
@@ -30,22 +40,24 @@ export class InputManager {
       const rect = steering.getBoundingClientRect();
       this.touchSteer = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width - 0.5) * 2.3));
     };
-    steering.addEventListener('pointerdown', (e) => { steerPointer = e.pointerId; steering.setPointerCapture(e.pointerId); steer(e); });
-    steering.addEventListener('pointermove', (e) => { if (e.pointerId === steerPointer) steer(e); });
-    const endSteer = (e: PointerEvent): void => { if (e.pointerId === steerPointer) { steerPointer = null; this.touchSteer = 0; } };
+    steering.addEventListener('pointerdown', (event) => { steerPointer = event.pointerId; steering.setPointerCapture(event.pointerId); steer(event); });
+    steering.addEventListener('pointermove', (event) => { if (event.pointerId === steerPointer) steer(event); });
+    const endSteer = (event: PointerEvent): void => { if (event.pointerId === steerPointer) { steerPointer = null; this.touchSteer = 0; } };
     steering.addEventListener('pointerup', endSteer); steering.addEventListener('pointercancel', endSteer);
-    this.bindButton(throttle, (v) => { this.touchThrottle = v; });
-    this.bindButton(brake, (v) => { this.touchBrake = v; });
+    this.bindButton(throttle, (value) => { this.touchThrottle = value; });
+    this.bindButton(brake, (value) => { this.touchBrake = value; });
   }
 
-  hasManualInput(): boolean { return this.control.throttle > 0 || this.control.brake > 0 || Math.abs(this.control.steer) > 0.12; }
+  hasManualInput(): boolean { return this.control.throttle > 0.15 || this.control.brake > 0.15 || Math.abs(this.control.steer) > 0.15; }
 
+  private damp(current: number, target: number, lambda: number, dt: number): number {
+    return current + (target - current) * (1 - Math.exp(-lambda * dt));
+  }
   private bindButton(element: HTMLElement, set: (value: number) => void): void {
-    element.addEventListener('pointerdown', (e) => { element.setPointerCapture(e.pointerId); set(1); });
+    element.addEventListener('pointerdown', (event) => { element.setPointerCapture(event.pointerId); set(1); });
     const end = (): void => set(0);
     element.addEventListener('pointerup', end); element.addEventListener('pointercancel', end); element.addEventListener('lostpointercapture', end);
   }
-
   private onKeyDown = (event: KeyboardEvent): void => {
     if (blockedKeys.has(event.code)) event.preventDefault();
     if (!event.repeat) {
@@ -53,6 +65,7 @@ export class InputManager {
       if (event.code === 'KeyR') this.actions.reset();
       if (event.code === 'KeyM') this.actions.toggleMute();
       if (event.code === 'KeyC') this.actions.toggleCamera();
+      if (event.code === 'F3') { event.preventDefault(); this.actions.toggleDebug(); }
     }
     this.keys.add(event.code);
   };

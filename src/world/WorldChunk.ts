@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry,
+  Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry,
   Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3
 } from 'three';
 import { CONFIG } from '../config/gameConfig';
@@ -26,16 +26,16 @@ function ribbonGeometry(segments: number): BufferGeometry {
 
 export class WorldChunk {
   readonly group = new Group();
-  private readonly road = new Mesh(ribbonGeometry(CONFIG.chunkSegments), materials.road);
-  private readonly leftShoulder = new Mesh(ribbonGeometry(CONFIG.chunkSegments), materials.shoulder);
-  private readonly rightShoulder = new Mesh(ribbonGeometry(CONFIG.chunkSegments), materials.shoulder);
-  private readonly leftTerrain = new Mesh(ribbonGeometry(CONFIG.chunkSegments), materials.grass);
-  private readonly rightTerrain = new Mesh(ribbonGeometry(CONFIG.chunkSegments), materials.grass);
+  private readonly road = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.road);
+  private readonly leftShoulder = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.shoulder);
+  private readonly rightShoulder = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.shoulder);
+  private readonly leftTerrain = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.grass);
+  private readonly rightTerrain = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.grass);
   private readonly dashes = new InstancedMesh(new BoxGeometry(0.16, 0.035, 3.2), materials.line, 12);
   private readonly edgeLines = new InstancedMesh(new BoxGeometry(0.12, 0.04, 3), materials.line, 48);
-  private readonly trunks = new InstancedMesh(new CylinderGeometry(0.14, 0.22, 1.4, 6), materials.trunk, CONFIG.treeDensity);
-  private readonly crowns = new InstancedMesh(new ConeGeometry(1.15, 2.8, 7), materials.leaves, CONFIG.treeDensity);
-  private readonly rocks = new InstancedMesh(new IcosahedronGeometry(0.72, 0), materials.rock, CONFIG.rockDensity);
+  private readonly trunks = new InstancedMesh(new CylinderGeometry(0.14, 0.22, 1.4, 6), materials.trunk, CONFIG.world.treeDensity);
+  private readonly crowns = new InstancedMesh(new ConeGeometry(1.15, 2.8, 7), materials.leaves, CONFIG.world.treeDensity);
+  private readonly rocks = new InstancedMesh(new IcosahedronGeometry(0.72, 0), materials.rock, CONFIG.world.rockDensity);
   private readonly posts = new InstancedMesh(new BoxGeometry(0.12, 1.0, 0.12), materials.post, 18);
   private readonly sampleA: RoadSample;
   private readonly sampleB: RoadSample;
@@ -55,20 +55,28 @@ export class WorldChunk {
   update(index: number): void {
     if (index === this.index) return;
     this.index = index;
-    const start = index * CONFIG.chunkLength;
-    this.updateRibbon(this.road.geometry, start, -CONFIG.roadWidth / 2, CONFIG.roadWidth / 2, 0.02);
-    this.updateRibbon(this.leftShoulder.geometry, start, -CONFIG.roadWidth / 2 - CONFIG.shoulderWidth, -CONFIG.roadWidth / 2, 0);
-    this.updateRibbon(this.rightShoulder.geometry, start, CONFIG.roadWidth / 2, CONFIG.roadWidth / 2 + CONFIG.shoulderWidth, 0);
-    this.updateRibbon(this.leftTerrain.geometry, start, -CONFIG.terrainHalfWidth, -CONFIG.roadWidth / 2 - CONFIG.shoulderWidth, -0.04, true);
-    this.updateRibbon(this.rightTerrain.geometry, start, CONFIG.roadWidth / 2 + CONFIG.shoulderWidth, CONFIG.terrainHalfWidth, -0.04, true);
+    const start = index * CONFIG.road.chunkLength;
+    this.updateRibbon(this.road.geometry, start, -CONFIG.road.width / 2, CONFIG.road.width / 2, 0.02);
+    this.updateRibbon(this.leftShoulder.geometry, start, -CONFIG.road.width / 2 - CONFIG.road.shoulderWidth, -CONFIG.road.width / 2, 0);
+    this.updateRibbon(this.rightShoulder.geometry, start, CONFIG.road.width / 2, CONFIG.road.width / 2 + CONFIG.road.shoulderWidth, 0);
+    this.updateRibbon(this.leftTerrain.geometry, start, -CONFIG.world.terrainHalfWidth, -CONFIG.road.width / 2 - CONFIG.road.shoulderWidth, -0.04, true);
+    this.updateRibbon(this.rightTerrain.geometry, start, CONFIG.road.width / 2 + CONFIG.road.shoulderWidth, CONFIG.world.terrainHalfWidth, -0.04, true);
     this.updateMarkings(start);
     this.updateScenery(start);
   }
 
+  getBounds(target: Box3): Box3 {
+    target.makeEmpty();
+    for (const mesh of [this.leftTerrain, this.rightTerrain, this.leftShoulder, this.rightShoulder, this.road]) {
+      if (mesh.geometry.boundingBox) target.union(mesh.geometry.boundingBox);
+    }
+    return target;
+  }
+
   private updateRibbon(geometry: BufferGeometry, start: number, left: number, right: number, lift: number, terrain = false): void {
     const attr = geometry.getAttribute('position') as BufferAttribute;
-    for (let i = 0; i <= CONFIG.chunkSegments; i++) {
-      const s = start + i / CONFIG.chunkSegments * CONFIG.chunkLength;
+    for (let i = 0; i <= CONFIG.road.chunkSegments; i++) {
+      const s = start + i / CONFIG.road.chunkSegments * CONFIG.road.chunkLength;
       const sample = this.roadGenerator.sample(s, this.sampleA);
       for (let side = 0; side < 2; side++) {
         const offset = side === 0 ? left : right;
@@ -80,6 +88,8 @@ export class WorldChunk {
     }
     attr.needsUpdate = true;
     geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
     if (terrain) {
       let colors = geometry.getAttribute('color') as BufferAttribute | undefined;
       if (!colors) { colors = new BufferAttribute(new Float32Array(attr.count * 3), 3); geometry.setAttribute('color', colors); }
@@ -104,15 +114,17 @@ export class WorldChunk {
     for (let i = 0; i < 12; i++) this.setRoadInstance(this.dashes, i, start + 3 + i * 6, 0, tempScale.set(1, 1, 1));
     for (let i = 0; i < 24; i++) {
       const s = start + 1.5 + i * 3;
-      this.setRoadInstance(this.edgeLines, i * 2, s, -CONFIG.roadWidth / 2 + 0.28, tempScale.set(1, 1, 1));
-      this.setRoadInstance(this.edgeLines, i * 2 + 1, s, CONFIG.roadWidth / 2 - 0.28, tempScale.set(1, 1, 1));
+      this.setRoadInstance(this.edgeLines, i * 2, s, -CONFIG.road.width / 2 + 0.28, tempScale.set(1, 1, 1));
+      this.setRoadInstance(this.edgeLines, i * 2 + 1, s, CONFIG.road.width / 2 - 0.28, tempScale.set(1, 1, 1));
     }
     this.dashes.instanceMatrix.needsUpdate = this.edgeLines.instanceMatrix.needsUpdate = true;
+    this.dashes.computeBoundingBox(); this.dashes.computeBoundingSphere();
+    this.edgeLines.computeBoundingBox(); this.edgeLines.computeBoundingSphere();
   }
 
   private updateScenery(start: number): void {
-    for (let i = 0; i < CONFIG.treeDensity; i++) {
-      const s = start + hash01(this.roadGenerator.seed, this.index, i * 5) * CONFIG.chunkLength;
+    for (let i = 0; i < CONFIG.world.treeDensity; i++) {
+      const s = start + hash01(this.roadGenerator.seed, this.index, i * 5) * CONFIG.road.chunkLength;
       const side = hash01(this.roadGenerator.seed, this.index, i * 5 + 1) > 0.5 ? 1 : -1;
       const lateral = side * (11 + hash01(this.roadGenerator.seed, this.index, i * 5 + 2) * 60);
       const sample = this.roadGenerator.sample(s, this.sampleA);
@@ -125,8 +137,8 @@ export class WorldChunk {
       tempMatrix.compose(tempPosition, tempQuat.identity(), tempScale.set(size, size, size));
       this.crowns.setMatrixAt(i, tempMatrix);
     }
-    for (let i = 0; i < CONFIG.rockDensity; i++) {
-      const s = start + hash01(this.roadGenerator.seed + 4, this.index, i * 3) * CONFIG.chunkLength;
+    for (let i = 0; i < CONFIG.world.rockDensity; i++) {
+      const s = start + hash01(this.roadGenerator.seed + 4, this.index, i * 3) * CONFIG.road.chunkLength;
       const side = hash01(this.roadGenerator.seed + 4, this.index, i * 3 + 1) > 0.5 ? 1 : -1;
       const lateral = side * (9 + hash01(this.roadGenerator.seed + 4, this.index, i * 3 + 2) * 72);
       const sample = this.roadGenerator.sample(s, this.sampleA);
@@ -139,10 +151,13 @@ export class WorldChunk {
     }
     for (let i = 0; i < 9; i++) {
       const s = start + 4 + i * 8;
-      this.setRoadInstance(this.posts, i * 2, s, -CONFIG.roadWidth / 2 - 1.15, tempScale.set(1, 1, 1));
-      this.setRoadInstance(this.posts, i * 2 + 1, s, CONFIG.roadWidth / 2 + 1.15, tempScale.set(1, 1, 1));
+      this.setRoadInstance(this.posts, i * 2, s, -CONFIG.road.width / 2 - 1.15, tempScale.set(1, 1, 1));
+      this.setRoadInstance(this.posts, i * 2 + 1, s, CONFIG.road.width / 2 + 1.15, tempScale.set(1, 1, 1));
     }
     this.trunks.instanceMatrix.needsUpdate = this.crowns.instanceMatrix.needsUpdate = true;
     this.rocks.instanceMatrix.needsUpdate = this.posts.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.trunks, this.crowns, this.rocks, this.posts]) {
+      mesh.computeBoundingBox(); mesh.computeBoundingSphere();
+    }
   }
 }

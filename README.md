@@ -37,6 +37,7 @@ Desktop:
 - `R` — return to the nearest road point
 - `M` — mute or unmute procedural audio
 - `C` — switch between chase and near-hood cameras
+- `F3` — toggle developer diagnostics and chunk bounds
 
 On touch devices, the game displays a wide steering surface on the left and large throttle/brake controls on the right, plus **AUTO** and **RESET** buttons. Landscape orientation is recommended but portrait remains usable.
 
@@ -44,9 +45,9 @@ Manual throttle, braking, or steering automatically disengages autopilot. This m
 
 ## Procedural world
 
-The centerline is a deterministic, smooth mathematical curve based on one seed. Its world-space Z coordinate always advances, which prevents self-intersections; low-frequency components create gradual corners and elevation changes. Every seed reproduces the same drive.
+The centerline is a deterministic, smooth mathematical curve based on one seed. Its logical Z coordinate always advances, which prevents self-intersections; low-frequency components create gradual corners and elevation changes. Every seed reproduces the same drive. A local closest-road projection tracks road distance, chunk index, and lateral offset independently from render coordinates.
 
-The visible world is a fixed pool of road/terrain chunks. As the car advances, chunks behind it are regenerated ahead in place. The scene therefore keeps a constant number of meshes, instanced objects, geometries, and materials during an endless drive. Trees, rocks, posts, and markings use `InstancedMesh`.
+The visible world is a fixed pool of road/terrain chunks indexed by vehicle road progress, never camera position. Four chunks behind and eleven ahead remain active. As the car advances, pooled chunks are regenerated in place and their geometry and instance bounds are recalculated. A floating render origin keeps the car near zero while logical road distance continues indefinitely. The scene therefore keeps a constant number of meshes, instanced objects, geometries, and materials during an endless drive.
 
 ## Architecture
 
@@ -58,7 +59,7 @@ The visible world is a fixed pool of road/terrain chunks. As the car advances, c
 - `src/ui` — start screen and responsive HUD
 - `src/config` — centralized tuning values
 
-The physics use a small bicycle-style steering model with speed-sensitive steering, rolling/aerodynamic drag, lateral grip, and increased off-road resistance. Autopilot uses a speed-dependent look-ahead target and slows for upcoming curvature.
+Physics run at a fixed 60 Hz and use a small bicycle-style steering model with longitudinal and lateral velocity, yaw rate, speed-sensitive steering, force-based acceleration and braking, aerodynamic drag, tire grip, and increased off-road resistance. Autopilot produces the same throttle, brake, and steering controls as a player and slows in advance of curvature. Three independent damped cameras are available: chase, close chase, and hood.
 
 For a constant-pool sanity check in development, run `window.__quietMileDiagnostics()` in DevTools before and after a long drive. The chunk and scene-object counts remain unchanged.
 

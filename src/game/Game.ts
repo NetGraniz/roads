@@ -1,6 +1,5 @@
 import {
-  AmbientLight, Color, DirectionalLight, Fog, HemisphereLight, PerspectiveCamera,
-  Scene, WebGLRenderer
+  AmbientLight, Color, DirectionalLight, Fog, HemisphereLight, PerspectiveCamera, Scene, WebGLRenderer
 } from 'three';
 import { AudioEngine } from '../audio/AudioEngine';
 import { CONFIG, IS_COARSE_POINTER } from '../config/gameConfig';
@@ -15,32 +14,47 @@ import { CameraController } from './CameraController';
 export class Game {
   private readonly scene = new Scene();
   private readonly renderer = new WebGLRenderer({ antialias: !IS_COARSE_POINTER, powerPreference: 'high-performance' });
-  private readonly camera = new PerspectiveCamera(55, innerWidth / innerHeight, 0.15, 850);
+  private readonly camera = new PerspectiveCamera(CONFIG.camera.baseFov, innerWidth / innerHeight, 0.1, CONFIG.camera.far);
   private readonly world = new InfiniteWorld();
   private readonly vehicle = new Vehicle(this.world.road);
-  private readonly cameraController = new CameraController(this.camera);
+  private readonly cameraController = new CameraController(this.camera, this.world.road);
   private readonly autopilot = new AutopilotController(this.world.road);
   private readonly audio = new AudioEngine();
   private readonly ui: UI;
   private readonly input: InputManager;
+  private readonly autopilotControl: ControlState = { throttle: 0, brake: 0, steer: 0 };
   private started = false;
+  private debugEnabled = false;
   private lastTime = performance.now();
+  private accumulator = 0;
   private diagnosticsTimer = 0;
+  private smoothedFps = 60;
 
   constructor(root: HTMLElement) {
     this.ui = new UI(root, {
-      start: () => this.start(), toggleAuto: () => this.toggleAuto(), reset: () => this.vehicle.reset(),
-      toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle()
+      start: () => this.start(), toggleAuto: () => this.toggleAuto(), reset: () => this.reset(),
+      toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle(this.vehicle)
     });
-    this.input = new InputManager({ toggleAutopilot: () => this.toggleAuto(), reset: () => this.vehicle.reset(), toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle() });
+    this.input = new InputManager({
+      toggleAutopilot: () => this.toggleAuto(), reset: () => this.reset(), toggleMute: () => this.toggleMute(),
+      toggleCamera: () => this.cameraController.toggle(this.vehicle), toggleDebug: () => this.toggleDebug()
+    });
     this.input.bindTouch(this.ui.steering, this.ui.throttle, this.ui.brake);
     this.setupScene();
     const host = document.getElementById('canvas-host');
     if (!host) throw new Error('Canvas host missing');
     host.appendChild(this.renderer.domElement);
+    this.world.update(this.vehicle.roadDistance, true);
+    this.cameraController.snapTo(this.vehicle);
     const diagnostics = this.world.getDebugStats();
     this.renderer.domElement.dataset.chunks = diagnostics.chunks.toString();
     this.renderer.domElement.dataset.sceneObjects = diagnostics.sceneObjects.toString();
+    if (new URLSearchParams(location.search).has('stabilityTest')) {
+      const passed = this.world.runStreamingProbe();
+      this.world.update(this.vehicle.roadDistance, true);
+      this.renderer.domElement.dataset.streamingProbe = passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.frameRateProbe = this.runFrameRateProbe() ? 'passed' : 'failed';
+    }
     addEventListener('resize', this.onResize);
     this.onResize();
     requestAnimationFrame(this.frame);
@@ -53,44 +67,122 @@ export class Game {
     const hemi = new HemisphereLight(0xc9eff5, 0x526346, 2.1);
     const sun = new DirectionalLight(0xfff2cf, IS_COARSE_POINTER ? 2.2 : 2.8);
     sun.position.set(-70, 105, 38); sun.castShadow = !IS_COARSE_POINTER;
-    sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -38; sun.shadow.camera.right = 38; sun.shadow.camera.top = 38; sun.shadow.camera.bottom = -38;
+    sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -38; sun.shadow.camera.right = 38;
+    sun.shadow.camera.top = 38; sun.shadow.camera.bottom = -38;
     this.scene.add(hemi, sun, new AmbientLight(0xffffff, 0.18));
     this.renderer.shadowMap.enabled = !IS_COARSE_POINTER;
     this.renderer.setClearColor(0x9ed3df);
   }
 
-  private async start(): Promise<void> { this.started = true; this.autopilot.enabled = true; await this.audio.start(); }
-  private toggleAuto(): void { this.autopilot.enabled = !this.autopilot.enabled; }
+  private async start(): Promise<void> {
+    this.started = true;
+    this.autopilot.enabled = true;
+    this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle));
+    this.cameraController.snapTo(this.vehicle);
+    await this.audio.start();
+  }
+
+  private toggleAuto(): void {
+    this.autopilot.enabled = !this.autopilot.enabled;
+    if (this.autopilot.enabled) this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle));
+  }
   private toggleMute(): void { this.ui.setMuted(this.audio.toggleMute()); }
+  private toggleDebug(): void {
+    this.debugEnabled = !this.debugEnabled;
+    this.ui.setDebug(this.debugEnabled);
+    this.world.setDebugEnabled(this.debugEnabled);
+  }
+  private reset(): void {
+    this.vehicle.reset();
+    this.world.update(this.vehicle.roadDistance, true);
+    this.cameraController.snapTo(this.vehicle);
+    this.accumulator = 0;
+  }
 
   private frame = (time: number): void => {
     requestAnimationFrame(this.frame);
-    const dt = Math.min(0.05, (time - this.lastTime) / 1000); this.lastTime = time;
-    const manual = this.input.update();
+    const rawDelta = Math.max(0, (time - this.lastTime) / 1000);
+    const frameDelta = Math.min(CONFIG.physics.maxFrameDelta, rawDelta);
+    this.lastTime = time;
+    this.smoothedFps += ((rawDelta > 0 ? 1 / rawDelta : 60) - this.smoothedFps) * 0.08;
+
     if (this.started) {
-      if (this.autopilot.enabled && this.input.hasManualInput()) this.autopilot.enabled = false;
-      const control: ControlState = this.autopilot.enabled ? this.autopilot.update(this.vehicle) : manual;
-      this.vehicle.update(dt, control);
-      this.world.update(this.vehicle.progress);
-      this.audio.update(this.vehicle.speed, !this.vehicle.onRoad);
+      this.accumulator += frameDelta;
+      while (this.accumulator >= CONFIG.physics.fixedDt) {
+        this.physicsStep(CONFIG.physics.fixedDt);
+        this.accumulator -= CONFIG.physics.fixedDt;
+      }
     }
-    this.cameraController.update(dt, this.vehicle);
+    this.cameraController.update(frameDelta, this.vehicle);
+    this.audio.update(this.vehicle.speed, !this.vehicle.onRoad);
     this.ui.update(this.vehicle.speed, this.autopilot.enabled);
-    this.diagnosticsTimer += dt;
-    if (this.diagnosticsTimer >= 1) {
-      this.diagnosticsTimer = 0;
-      this.renderer.domElement.dataset.progress = this.vehicle.progress.toFixed(1);
-    }
+    this.updateDiagnostics(frameDelta);
     this.renderer.render(this.scene, this.camera);
   };
 
+  private physicsStep(dt: number): void {
+    const manual = this.input.update(dt);
+    if (this.autopilot.enabled && this.input.hasManualInput()) this.autopilot.enabled = false;
+    const control = this.autopilot.enabled ? this.autopilotControl : manual;
+    this.vehicle.update(dt, control);
+
+    if (Math.abs(this.vehicle.position.z) > CONFIG.world.floatingOriginThreshold) {
+      const deltaZ = -this.vehicle.position.z;
+      this.world.shiftOrigin(deltaZ, this.vehicle.roadDistance);
+      this.vehicle.shiftOrigin(deltaZ);
+      this.cameraController.shiftOrigin(deltaZ);
+    }
+    this.world.update(this.vehicle.roadDistance);
+    if (this.autopilot.enabled) this.copyControl(this.autopilotControl, this.autopilot.update(this.vehicle));
+  }
+
+  private updateDiagnostics(dt: number): void {
+    this.diagnosticsTimer += dt;
+    if (this.diagnosticsTimer < 0.25) return;
+    this.diagnosticsTimer = 0;
+    const stats = this.world.getDebugStats();
+    const cameraDistance = this.camera.position.distanceTo(this.vehicle.position);
+    this.renderer.domElement.dataset.progress = this.vehicle.roadDistance.toFixed(1);
+    this.renderer.domElement.dataset.currentChunk = this.vehicle.currentChunkIndex.toString();
+    this.renderer.domElement.dataset.activeRange = `${stats.activeStart}:${stats.activeEnd}`;
+    if (!this.debugEnabled) return;
+    this.ui.updateDebug([
+      `FPS ${this.smoothedFps.toFixed(0)}  SPEED ${(this.vehicle.speed * 3.6).toFixed(1)} km/h`,
+      `POS ${this.vehicle.position.x.toFixed(1)}, ${this.vehicle.position.y.toFixed(1)}, ${this.vehicle.position.z.toFixed(1)}`,
+      `ROAD ${this.vehicle.roadDistance.toFixed(1)}  CHUNK ${this.vehicle.currentChunkIndex}`,
+      `LATERAL ${this.vehicle.lateralDistance.toFixed(2)}  YAW RATE ${this.vehicle.yawRate.toFixed(3)}`,
+      `ACTIVE ${stats.activeStart}..${stats.activeEnd} (${stats.chunks})`,
+      `CAM ${this.camera.position.x.toFixed(1)}, ${this.camera.position.y.toFixed(1)}, ${this.camera.position.z.toFixed(1)}  D ${cameraDistance.toFixed(1)}`,
+      `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`
+    ].join('\n'));
+  }
+
+  private copyControl(target: ControlState, source: ControlState): void {
+    target.throttle = source.throttle; target.brake = source.brake; target.steer = source.steer;
+  }
+  private runFrameRateProbe(): boolean {
+    const countSteps = (frameRate: number): number => {
+      let accumulator = 0;
+      let steps = 0;
+      for (let frame = 0; frame < frameRate * 12; frame++) {
+        accumulator += 1 / frameRate;
+        while (accumulator + Number.EPSILON >= CONFIG.physics.fixedDt) {
+          accumulator -= CONFIG.physics.fixedDt;
+          steps++;
+        }
+      }
+      return steps;
+    };
+    return countSteps(20) === countSteps(30) && countSteps(30) === countSteps(60);
+  }
   private onResize = (): void => {
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, IS_COARSE_POINTER ? 1.5 : 2));
     this.renderer.setSize(innerWidth, innerHeight, false);
   };
 
-  getDiagnostics(): { chunks: number; sceneObjects: number; seed: number } {
-    return { ...this.world.getDebugStats(), seed: CONFIG.seed };
+  getDiagnostics(): { chunks: number; sceneObjects: number; seed: number; roadDistance: number; currentChunk: number } {
+    const stats = this.world.getDebugStats();
+    return { chunks: stats.chunks, sceneObjects: stats.sceneObjects, seed: CONFIG.seed, roadDistance: this.vehicle.roadDistance, currentChunk: this.vehicle.currentChunkIndex };
   }
 }

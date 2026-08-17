@@ -1,10 +1,9 @@
 import {
-  BoxGeometry, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
-  Vector3
+  BoxGeometry, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Vector3
 } from 'three';
 import { CONFIG } from '../config/gameConfig';
 import type { ControlState } from '../input/InputManager';
-import type { RoadGenerator } from '../world/RoadGenerator';
+import type { RoadGenerator, RoadProjection, RoadSample } from '../world/RoadGenerator';
 
 const bodyMaterial = new MeshStandardMaterial({ color: 0xc76f47, roughness: 0.48, metalness: 0.12 });
 const darkMaterial = new MeshStandardMaterial({ color: 0x1e2426, roughness: 0.72 });
@@ -14,96 +13,148 @@ const lightMaterial = new MeshStandardMaterial({ color: 0xf3e7bd, emissive: 0x5a
 export class Vehicle {
   readonly group = new Group();
   readonly position = new Vector3();
+  readonly projection: RoadProjection;
   speed = 0;
+  longitudinalVelocity = 0;
+  lateralVelocity = 0;
   steering = 0;
+  yawRate = 0;
   yaw = 0;
-  progress = 0;
+  roadDistance = 0;
   lateralDistance = 0;
+  currentChunkIndex = 0;
   onRoad = true;
+  lastSafeRoadDistance = 0;
+  private readonly visualRoot = new Group();
   private readonly wheels: Mesh[] = [];
   private readonly frontPivots: Group[] = [];
+  private readonly resetSample: RoadSample;
+  private wheelRotation = 0;
+  private safeTick = 0;
 
   constructor(private readonly road: RoadGenerator) {
+    this.projection = road.createProjection();
+    this.resetSample = road.createSample();
+    this.group.add(this.visualRoot);
     this.buildModel();
-    this.reset();
+    this.reset(0);
   }
 
   update(dt: number, control: ControlState): void {
-    const targetSteering = control.steer * CONFIG.steeringMax * (0.45 + 0.55 * (1 - Math.min(1, Math.abs(this.speed) / CONFIG.maxSpeed)));
-    const steerStep = CONFIG.steeringRate * dt;
-    this.steering += Math.max(-steerStep, Math.min(steerStep, targetSteering - this.steering));
+    const config = CONFIG.vehicle;
+    const speedRatio = Math.min(1, Math.abs(this.longitudinalVelocity) / config.maxForwardSpeed);
+    const maxSteer = CONFIG.steering.maxLowSpeedAngle
+      + (CONFIG.steering.maxHighSpeedAngle - CONFIG.steering.maxLowSpeedAngle) * speedRatio;
+    const targetSteering = control.steer * maxSteer;
+    this.steering += (targetSteering - this.steering) * (1 - Math.exp(-CONFIG.steering.response * dt));
 
-    let acceleration = control.throttle * CONFIG.acceleration;
+    const traction = this.onRoad ? 1 : 0.55;
+    const resistance = this.onRoad ? config.rollingResistance : config.grassResistance;
+    let force = control.throttle * config.engineForce * traction * (1 - speedRatio * 0.38);
     if (control.brake > 0) {
-      if (this.speed > 0.6) acceleration -= CONFIG.braking * control.brake;
-      else acceleration -= CONFIG.acceleration * 0.55 * control.brake;
+      if (this.longitudinalVelocity > 0.35) force -= control.brake * config.brakeForce;
+      else if (this.longitudinalVelocity < -0.35) force += control.brake * config.brakeForce;
+      else force -= control.brake * config.reverseForce;
     }
-    acceleration -= Math.sign(this.speed) * (CONFIG.rollingResistance + CONFIG.drag * this.speed * this.speed);
-    if (!this.onRoad) acceleration -= Math.sign(this.speed) * CONFIG.offroadResistance;
-    this.speed = Math.max(-CONFIG.reverseSpeed, Math.min(CONFIG.maxSpeed, this.speed + acceleration * dt));
-    if (!control.throttle && !control.brake && Math.abs(this.speed) < 0.08) this.speed = 0;
+    const velocitySign = Math.sign(this.longitudinalVelocity);
+    if (velocitySign !== 0) {
+      force -= velocitySign * resistance;
+      force -= config.dragCoefficient * this.longitudinalVelocity * Math.abs(this.longitudinalVelocity);
+    }
+    this.longitudinalVelocity += force / config.mass * dt;
+    this.longitudinalVelocity = Math.max(-config.maxReverseSpeed, Math.min(config.maxForwardSpeed, this.longitudinalVelocity));
+    if (control.throttle < 0.02 && control.brake < 0.02 && Math.abs(this.longitudinalVelocity) < 0.08) this.longitudinalVelocity = 0;
 
-    const grip = this.onRoad ? 1 : 0.66;
-    this.yaw += (this.speed / CONFIG.wheelbase) * Math.tan(this.steering) * grip * dt;
-    this.position.x += Math.sin(this.yaw) * this.speed * dt;
-    this.position.z -= Math.cos(this.yaw) * this.speed * dt;
-    this.progress = Math.max(0, -this.position.z);
-    const roadSample = this.road.sample(this.progress);
-    this.lateralDistance = (this.position.x - roadSample.position.x) * roadSample.right.x
-      + (this.position.z - roadSample.position.z) * roadSample.right.z;
-    this.onRoad = Math.abs(this.lateralDistance) < CONFIG.roadWidth * 0.58;
-    this.position.y = (this.onRoad ? roadSample.position.y : this.road.terrainHeight(this.position.x, this.position.z)) + 0.62;
+    const grip = this.onRoad ? config.asphaltGrip : config.grassGrip;
+    const targetYawRate = Math.abs(this.longitudinalVelocity) > 0.05
+      ? this.longitudinalVelocity / config.wheelBase * Math.tan(this.steering) * (this.onRoad ? 1 : 0.72)
+      : 0;
+    this.yawRate += (targetYawRate - this.yawRate) * (1 - Math.exp(-CONFIG.steering.yawResponse * dt));
+    this.lateralVelocity -= this.yawRate * this.longitudinalVelocity * dt * 0.28;
+    this.lateralVelocity *= Math.exp(-grip * dt);
+    this.yaw += this.yawRate * dt;
+
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    const dx = (sin * this.longitudinalVelocity + cos * this.lateralVelocity) * dt;
+    const dz = (-cos * this.longitudinalVelocity + sin * this.lateralVelocity) * dt;
+    this.position.x += dx;
+    this.position.z += dz;
+    const distanceTravelled = Math.hypot(dx, dz);
+    this.road.getClosestRoadSample(this.position, this.roadDistance, this.projection);
+    this.roadDistance = this.projection.roadDistance;
+    this.currentChunkIndex = this.projection.chunkIndex;
+    this.lateralDistance = this.projection.lateralOffset;
+    this.onRoad = Math.abs(this.lateralDistance) <= CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth * 0.35;
+
+    const surfaceY = this.onRoad ? this.projection.position.y : this.road.terrainHeight(this.position.x, this.position.z);
+    const targetY = surfaceY + config.groundOffset;
+    this.position.y += (targetY - this.position.y) * (1 - Math.exp(-12 * dt));
     this.group.position.copy(this.position);
     this.group.rotation.y = this.yaw;
-    this.group.rotation.z += (-this.steering * 0.055 - this.group.rotation.z) * Math.min(1, dt * 5);
 
-    const rotation = this.speed * dt / 0.38;
-    for (const wheel of this.wheels) wheel.rotation.x -= rotation;
+    const horizontalTangent = Math.hypot(this.projection.tangent.x, this.projection.tangent.z);
+    const targetPitch = this.onRoad ? Math.atan2(this.projection.tangent.y, horizontalTangent) : 0;
+    const lateralAcceleration = this.yawRate * this.longitudinalVelocity;
+    const targetRoll = Math.max(-0.085, Math.min(0.085, -lateralAcceleration * 0.006));
+    this.visualRoot.rotation.x += (targetPitch - this.visualRoot.rotation.x) * (1 - Math.exp(-7 * dt));
+    this.visualRoot.rotation.z += (targetRoll - this.visualRoot.rotation.z) * (1 - Math.exp(-6 * dt));
+    this.wheelRotation -= Math.sign(this.longitudinalVelocity) * distanceTravelled / config.wheelRadius;
+    for (const wheel of this.wheels) wheel.rotation.x = this.wheelRotation;
     for (const pivot of this.frontPivots) pivot.rotation.y = this.steering;
+    this.speed = this.longitudinalVelocity;
+
+    if (++this.safeTick >= 20) {
+      this.safeTick = 0;
+      if (this.onRoad && Math.abs(this.lateralDistance) < CONFIG.road.width * 0.36) this.lastSafeRoadDistance = this.roadDistance;
+    }
+    if (import.meta.env.DEV && Math.abs(this.lateralDistance) > 120) console.warn('Vehicle is unexpectedly far from road', this.lateralDistance);
   }
 
-  reset(): void {
-    const sample = this.road.sample(this.progress);
-    this.position.copy(sample.position).setY(sample.position.y + 0.62);
+  reset(roadDistance = this.lastSafeRoadDistance): void {
+    const safeDistance = Math.max(0, roadDistance);
+    const sample = this.road.sample(safeDistance, this.resetSample);
+    this.position.copy(sample.position).setY(sample.position.y + CONFIG.vehicle.groundOffset + 0.04);
     this.yaw = sample.heading;
     this.speed = 0;
+    this.longitudinalVelocity = 0;
+    this.lateralVelocity = 0;
+    this.yawRate = 0;
     this.steering = 0;
+    this.roadDistance = safeDistance;
+    this.lastSafeRoadDistance = safeDistance;
+    this.currentChunkIndex = Math.floor(safeDistance / CONFIG.road.chunkLength);
     this.lateralDistance = 0;
     this.onRoad = true;
+    this.road.getClosestRoadSample(this.position, safeDistance, this.projection);
     this.group.position.copy(this.position);
     this.group.rotation.set(0, this.yaw, 0);
+    this.visualRoot.rotation.set(0, 0, 0);
   }
 
-  private buildModel(): void {
-    const body = new Mesh(new BoxGeometry(2.05, 0.58, 4.15), bodyMaterial);
-    body.position.y = 0.42;
-    const nose = new Mesh(new BoxGeometry(1.86, 0.35, 1.08), bodyMaterial);
-    nose.position.set(0, 0.69, -1.72);
-    const cabin = new Mesh(new BoxGeometry(1.72, 0.78, 1.85), glassMaterial);
-    cabin.position.set(0, 1.04, 0.08);
-    cabin.scale.set(0.92, 1, 1);
-    const roof = new Mesh(new BoxGeometry(1.58, 0.12, 1.55), bodyMaterial);
-    roof.position.set(0, 1.49, 0.14);
-    const bumper = new Mesh(new BoxGeometry(1.78, 0.18, 0.15), darkMaterial);
-    bumper.position.set(0, 0.25, 2.11);
-    const lampGeometry = new BoxGeometry(0.45, 0.16, 0.08);
-    for (const x of [-0.64, 0.64]) {
-      const lamp = new Mesh(lampGeometry, lightMaterial); lamp.position.set(x, 0.64, -2.11); this.group.add(lamp);
-    }
-    this.group.add(body, nose, cabin, roof, bumper);
+  shiftOrigin(deltaZ: number): void {
+    this.position.z += deltaZ;
+    this.projection.position.z += deltaZ;
+    this.group.position.copy(this.position);
+  }
 
-    const wheelGeometry = new CylinderGeometry(0.38, 0.38, 0.26, 14);
-    wheelGeometry.rotateZ(Math.PI / 2);
+  getForward(target: Vector3): Vector3 { return target.set(Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
+  getRight(target: Vector3): Vector3 { return target.set(Math.cos(this.yaw), 0, Math.sin(this.yaw)); }
+
+  private buildModel(): void {
+    const body = new Mesh(new BoxGeometry(2.05, 0.58, 4.15), bodyMaterial); body.position.y = 0.42;
+    const nose = new Mesh(new BoxGeometry(1.86, 0.35, 1.08), bodyMaterial); nose.position.set(0, 0.69, -1.72);
+    const cabin = new Mesh(new BoxGeometry(1.72, 0.78, 1.85), glassMaterial); cabin.position.set(0, 1.04, 0.08); cabin.scale.set(0.92, 1, 1);
+    const roof = new Mesh(new BoxGeometry(1.58, 0.12, 1.55), bodyMaterial); roof.position.set(0, 1.49, 0.14);
+    const bumper = new Mesh(new BoxGeometry(1.78, 0.18, 0.15), darkMaterial); bumper.position.set(0, 0.25, 2.11);
+    const lampGeometry = new BoxGeometry(0.45, 0.16, 0.08);
+    for (const x of [-0.64, 0.64]) { const lamp = new Mesh(lampGeometry, lightMaterial); lamp.position.set(x, 0.64, -2.11); this.visualRoot.add(lamp); }
+    this.visualRoot.add(body, nose, cabin, roof, bumper);
+    const wheelGeometry = new CylinderGeometry(CONFIG.vehicle.wheelRadius, CONFIG.vehicle.wheelRadius, 0.26, 14); wheelGeometry.rotateZ(Math.PI / 2);
     for (const z of [-1.32, 1.34]) for (const x of [-1.08, 1.08]) {
-      const pivot = new Group();
-      pivot.position.set(x, 0.1, z);
-      const wheel = new Mesh(wheelGeometry, darkMaterial);
-      wheel.castShadow = true;
-      pivot.add(wheel);
-      this.group.add(pivot);
-      this.wheels.push(wheel);
-      if (z < 0) this.frontPivots.push(pivot);
+      const pivot = new Group(); pivot.position.set(x, 0.1, z);
+      const wheel = new Mesh(wheelGeometry, darkMaterial); wheel.castShadow = true; pivot.add(wheel); this.visualRoot.add(pivot);
+      this.wheels.push(wheel); if (z < 0) this.frontPivots.push(pivot);
     }
-    this.group.traverse((object) => { if (object instanceof Mesh) object.castShadow = true; });
+    this.visualRoot.traverse((object) => { if (object instanceof Mesh) object.castShadow = true; });
   }
 }

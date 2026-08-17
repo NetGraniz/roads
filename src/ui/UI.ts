@@ -17,6 +17,7 @@ export class UI {
   private readonly soundButton: HTMLButtonElement;
   private readonly startScreen: HTMLElement;
   private readonly orientationHint: HTMLElement;
+  private readonly debugPanel: HTMLElement;
 
   constructor(root: HTMLElement, actions: UIActions) {
     root.innerHTML = `
@@ -38,6 +39,7 @@ export class UI {
           </div>
         </div>
         <div class="orientation-hint" id="orientation-hint">Поверните устройство горизонтально<br><small>так дорога раскрывается шире</small></div>
+        <pre class="debug-panel" id="debug-panel"></pre>
         <div class="start-screen" id="start-screen">
           <div class="start-card">
             <div class="eyebrow">ПРОЦЕДУРНАЯ ПОЕЗДКА</div>
@@ -54,6 +56,7 @@ export class UI {
     this.steering = this.required('steering'); this.throttle = this.required('throttle'); this.brake = this.required('brake');
     this.speed = this.required('speed'); this.autoStatus = this.required('auto-status'); this.soundButton = this.required('sound') as HTMLButtonElement;
     this.startScreen = this.required('start-screen'); this.orientationHint = this.required('orientation-hint');
+    this.debugPanel = this.required('debug-panel');
     this.required('start').addEventListener('click', async () => { await actions.start(); this.startScreen.classList.add('hidden'); });
     this.required('auto-touch').addEventListener('click', actions.toggleAuto);
     this.required('reset-touch').addEventListener('click', actions.reset);
@@ -69,6 +72,8 @@ export class UI {
     this.autoStatus.innerHTML = `<i></i>AUTO ${auto ? 'ON' : 'OFF'}`;
   }
   setMuted(muted: boolean): void { this.soundButton.textContent = muted ? 'ЗВУК OFF' : 'ЗВУК ON'; }
+  setDebug(enabled: boolean): void { this.debugPanel.classList.toggle('visible', enabled); }
+  updateDebug(text: string): void { this.debugPanel.textContent = text; }
   private required(id: string): HTMLElement { const el = document.getElementById(id); if (!el) throw new Error(`Missing UI #${id}`); return el; }
   private onResize = (): void => { this.orientationHint.classList.toggle('visible', IS_COARSE_POINTER && innerHeight > innerWidth); };
 }
