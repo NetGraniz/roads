@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { CONFIG } from '../config/gameConfig';
+import { kmhToMps, mpsToKmh } from '../config/speedUnits';
 
 export interface TransmissionState {
   gear: number;
@@ -20,7 +21,7 @@ export class Transmission {
   };
 
   update(dt: number, speedMps: number, throttle: number): TransmissionState {
-    const speedKph = Math.max(0, speedMps * 3.6);
+    const speedKph = mpsToKmh(Math.max(0, speedMps));
     this.state.justShifted = false;
     this.state.shiftDirection = 0;
     this.state.backfire = false;
@@ -76,9 +77,9 @@ export function runTransmissionProbe(): boolean {
   const dt = 1 / 60;
   const expectedGears: Array<[number, number]> = [[0, 1], [44, 2], [79, 3], [120, 4], [170, 5], [235, 6]];
   for (const [speedKph, expectedGear] of expectedGears) {
-    for (let step = 0; step < 30; step++) transmission.update(dt, speedKph / 3.6, 0.8);
+    for (let step = 0; step < 30; step++) transmission.update(dt, kmhToMps(speedKph), 0.8);
     if (transmission.gear !== expectedGear) return false;
   }
-  for (let step = 0; step < 180; step++) transmission.update(dt, 20 / 3.6, 0);
+  for (let step = 0; step < 180; step++) transmission.update(dt, kmhToMps(20), 0);
   return transmission.gear === 1 && transmission.rpm >= 900 && transmission.rpm <= 6500;
 }

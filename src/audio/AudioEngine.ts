@@ -1,3 +1,5 @@
+import { mpsToKmh } from '../config/speedUnits';
+
 export interface AudioMixLevels {
   engine: number;
   tires: number;
@@ -5,7 +7,7 @@ export interface AudioMixLevels {
 }
 
 export function getAudioMixLevels(speedKph: number, offroad: boolean): AudioMixLevels {
-  const normalized = Math.min(1, Math.max(0, speedKph) / (42 * 3.6));
+  const normalized = Math.min(1, Math.max(0, speedKph) / mpsToKmh(42));
   const airflow = Math.max(0, Math.min(1, (speedKph - 40) / 120));
   return {
     engine: 0.05 + normalized * 0.09,
@@ -46,7 +48,7 @@ export class AudioEngine {
   update(speed: number, offroad: boolean, rpm = 900): void {
     if (!this.context) return;
     const now = this.context.currentTime;
-    const speedKph = Math.abs(speed) * 3.6;
+    const speedKph = mpsToKmh(Math.abs(speed));
     const mix = getAudioMixLevels(speedKph, offroad);
     const normalizedRpm = Math.max(0, Math.min(1, (rpm - 900) / 5600));
     this.engineOsc?.frequency.setTargetAtTime(42 + normalizedRpm * 112, now, 0.055);

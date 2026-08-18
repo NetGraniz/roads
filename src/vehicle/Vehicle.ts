@@ -9,6 +9,7 @@ export interface VehicleState {
   position: Vector3;
   velocity: Vector3;
   heading: number;
+  /** Signed longitudinal velocity in metres per second. */
   speed: number;
   longitudinalVelocity: number;
   lateralVelocity: number;

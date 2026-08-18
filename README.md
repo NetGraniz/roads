@@ -25,6 +25,12 @@ npm run build
 
 The static output is written to `dist/`. To inspect it locally, run `npm run preview`.
 
+## Adding local music
+
+Place legally distributable `.mp3`, `.ogg`, `.m4a`, `.wav`, or `.webm` files in `public/music/`. Both `npm run dev` and `npm run build` automatically regenerate `public/music/playlist.generated.json`; do not edit that file manually. Commit the audio files and generated manifest, then push normally. The in-game player uses one streaming `HTMLAudioElement`, never autoplays before a user action, and keeps its volume separate from the synthesized vehicle audio. An empty folder is supported and displays **No music tracks**.
+
+Included music credits and usage information are recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Controls
 
 Desktop:
@@ -83,6 +89,8 @@ Landscape detail is split into near (88 m), mid (280 m), and far (820 m) zones. 
 - `src/config` — centralized tuning values
 
 Physics run at a fixed 60 Hz. The car owns its world-space velocity and physical heading; local `-Z` is the only forward direction and local `+X` is right. A dynamic bicycle-style steering model derives yaw rate from wheelbase, real steering angle, and longitudinal speed. World velocity is decomposed into longitudinal and lateral components, with gradual tire grip preserving a small natural slip angle. Engine force, separate braking, rolling resistance, aerodynamic drag, reverse, speed-sensitive steering, and increased off-road resistance are integrated in meters and seconds.
+
+The simulation uses one world unit per metre and stores velocity only in metres per second. Shared `kmhToMps` and `mpsToKmh` helpers handle UI/configuration boundaries. Development stability mode includes a ten-second speed calibration at 60, 100, 120, and maximum speed, plus a 30/60/120 FPS consistency check.
 
 The camera consumes vehicle state only after each physics update and never feeds orientation or direction back into movement. Mouse/touch orbit is stored as an angle relative to vehicle heading; it supports a full horizontal turn, constrained pitch, 4.5–12 m zoom, terrain clearance, and delayed frame-rate-independent auto-centering while driving. Autopilot produces the same throttle, brake, and steering interface as keyboard and touch input; it never writes vehicle position or heading. Three damped gameplay cameras remain available: chase, close chase, and hood.
 

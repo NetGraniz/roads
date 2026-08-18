@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import { CONFIG, VEHICLE_CONFIG } from '../config/gameConfig';
+import { kmhToMps, mpsToKmh } from '../config/speedUnits';
 import { RoadGenerator } from '../world/RoadGenerator';
 import { AutopilotController } from './AutopilotController';
 import { Vehicle } from './Vehicle';
@@ -17,6 +18,23 @@ export interface PhysicsProbeResults {
   sCurveStable: boolean;
   autopilotControlsOnly: boolean;
   frameRateIndependent: boolean;
+  speedCalibration: boolean;
+}
+
+export interface SpeedCalibrationResult {
+  targetKph: number;
+  elapsedSeconds: number;
+  expectedDistanceMeters: number;
+  actualDistanceMeters: number;
+  roadDistanceMeters: number;
+  errorPercent: number;
+  passed: boolean;
+}
+
+export interface SpeedCalibrationProbe {
+  results: readonly SpeedCalibrationResult[];
+  frameRateConsistency: boolean;
+  passed: boolean;
 }
 
 const idle: VehicleControls = { throttle: 0, brake: 0, steering: 0 };
@@ -47,6 +65,53 @@ function renderRateResult(rate: number): { position: Vector3; speed: number; hea
     }
   }
   return { position: vehicle.position.clone(), speed: vehicle.speed, heading: vehicle.heading };
+}
+
+function calibrateSpeed(targetKph: number, renderRate = 60): SpeedCalibrationResult {
+  const road = new RoadGenerator(44_117);
+  const vehicle = new Vehicle(road);
+  vehicle.reset(2_000);
+  const roadSample = road.createSample();
+  const previous = vehicle.position.clone();
+  const startingRoadDistance = vehicle.roadDistance;
+  const targetMps = kmhToMps(targetKph);
+  const elapsedSeconds = 10;
+  let actualDistanceMeters = 0;
+  let accumulator = 0;
+  for (let frame = 0; frame < renderRate * elapsedSeconds; frame++) {
+    accumulator += 1 / renderRate;
+    while (accumulator + Number.EPSILON >= CONFIG.physics.fixedDt) {
+      road.sample(vehicle.roadDistance, roadSample);
+      vehicle.heading = roadSample.heading;
+      vehicle.getForwardVector(vehicle.velocity).multiplyScalar(targetMps);
+      previous.copy(vehicle.position);
+      vehicle.update(CONFIG.physics.fixedDt, idle);
+      actualDistanceMeters += Math.hypot(vehicle.position.x - previous.x, vehicle.position.z - previous.z);
+      accumulator -= CONFIG.physics.fixedDt;
+    }
+  }
+  const expectedDistanceMeters = targetMps * elapsedSeconds;
+  const errorPercent = (actualDistanceMeters - expectedDistanceMeters) / expectedDistanceMeters * 100;
+  return {
+    targetKph, elapsedSeconds, expectedDistanceMeters, actualDistanceMeters,
+    roadDistanceMeters: vehicle.roadDistance - startingRoadDistance,
+    errorPercent, passed: Math.abs(errorPercent) <= 2
+  };
+}
+
+let cachedCalibration: SpeedCalibrationProbe | undefined;
+
+/** Uses the same fixed-step world-position integration as Vehicle at controlled SI velocities. */
+export function runSpeedCalibrationProbe(): SpeedCalibrationProbe {
+  if (cachedCalibration) return cachedCalibration;
+  const maximumKph = Math.round(mpsToKmh(VEHICLE_CONFIG.maxForwardSpeed));
+  const targets = [60, 100, 120, maximumKph];
+  const results = targets.map((speed) => calibrateSpeed(speed));
+  const rateResults = [30, 60, 120].map((rate) => calibrateSpeed(100, rate).actualDistanceMeters);
+  const spread = Math.max(...rateResults) - Math.min(...rateResults);
+  const frameRateConsistency = spread / (kmhToMps(100) * 10) <= 0.02;
+  cachedCalibration = { results, frameRateConsistency, passed: results.every((result) => result.passed) && frameRateConsistency };
+  return cachedCalibration;
 }
 
 export function runVehiclePhysicsProbe(): PhysicsProbeResults {
@@ -118,6 +183,7 @@ export function runVehiclePhysicsProbe(): PhysicsProbeResults {
       && autoControls.throttle >= 0 && autoControls.throttle <= 1
       && autoControls.brake >= 0 && autoControls.brake <= 1
       && autoControls.steering >= -1 && autoControls.steering <= 1,
-    frameRateIndependent: ratesMatch
+    frameRateIndependent: ratesMatch,
+    speedCalibration: runSpeedCalibrationProbe().passed
   };
 }

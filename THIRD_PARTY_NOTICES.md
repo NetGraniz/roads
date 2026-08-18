@@ -15,6 +15,14 @@ Transitive build-only dependencies are recorded exactly in `package-lock.json`. 
 
 The full license texts for npm packages are included in their package directories after `npm install` and are available from each package's upstream repository.
 
+## Music
+
+| Track | Artists | Provider | Usage information | Local path |
+| --- | --- | --- | --- | --- |
+| `flowers in my head` | DIECXLD, Prod.94 | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/flowersinmyhead) | `public/music/DIECXLD, Prod.94 - flowers in my head [NCS Release].mp3` |
+
+Music provided by NoCopyrightSounds. Free download/stream: https://ncs.io/flowersinmyhead
+
 ## Installed transitive dependencies
 
 These packages are not imported by the game directly. They support type declarations or the local Vite toolchain. Platform-specific optional packages may differ by operating system.
