@@ -17,7 +17,7 @@ export const CONFIG = {
     orbitMinDistance: 4.5, orbitMaxDistance: 12,
     orbitAutoCenterDelay: 2.2, orbitAutoCenterDamping: 1.35
   },
-  cruise: { minimumKph: 5, maximumKph: 300, stepKph: 5, defaultKph: 90 },
+  cruise: { minimumKph: 5, maximumKph: 375, stepKph: 5, defaultKph: 90 },
   transmission: {
     gearCount: 6,
     upshiftKph: [42, 76, 116, 166, 226],
@@ -47,10 +47,13 @@ export interface VehicleConfig {
   maxSteeringAngleLowSpeed: number;
   maxSteeringAngleHighSpeed: number;
   steeringResponse: number;
+  steeringResponseHighSpeed: number;
   steeringReturnResponse: number;
+  steeringReturnResponseHighSpeed: number;
   yawResponse: number;
   maxRoadYawRate: number;
   maxGrassYawRate: number;
+  maxLateralAcceleration: number;
   lateralGripAsphalt: number;
   lateralGripGrass: number;
   terrainRecoveryStart: number;
@@ -65,20 +68,23 @@ export const VEHICLE_CONFIG: VehicleConfig = {
   trackWidth: 1.88,
   wheelRadius: 0.35,
   groundOffset: 0.62,
-  maxEngineForce: 8200,
+  maxEngineForce: 12500,
   maxBrakeForce: 13200,
   rollingResistance: 270,
   grassRollingResistance: 2700,
   aerodynamicDrag: 0.42,
-  maxForwardSpeed: kmhToMps(300),
+  maxForwardSpeed: kmhToMps(375),
   maxReverseSpeed: 7,
   maxSteeringAngleLowSpeed: 0.57,
-  maxSteeringAngleHighSpeed: 0.025,
+  maxSteeringAngleHighSpeed: 0.0567,
   steeringResponse: 6.8,
+  steeringResponseHighSpeed: 1.35,
   steeringReturnResponse: 9.5,
+  steeringReturnResponseHighSpeed: 2.4,
   yawResponse: 7.2,
   maxRoadYawRate: 0.78,
   maxGrassYawRate: 0.48,
+  maxLateralAcceleration: 5.2,
   lateralGripAsphalt: 6.4,
   lateralGripGrass: 2.35,
   terrainRecoveryStart: 58,

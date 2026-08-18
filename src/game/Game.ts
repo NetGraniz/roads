@@ -10,8 +10,9 @@ import { UI } from '../ui/UI';
 import { AutopilotController } from '../vehicle/AutopilotController';
 import { CruiseController, runCruiseControllerProbe } from '../vehicle/CruiseController';
 import { Vehicle } from '../vehicle/Vehicle';
+import { Odometer, runOdometerProbe } from '../vehicle/Odometer';
 import type { VehicleControls } from '../vehicle/VehicleControls';
-import { runSpeedCalibrationProbe, runVehiclePhysicsProbe } from '../vehicle/VehiclePhysicsProbe';
+import { runHighSpeedSteeringProbe, runSpeedCalibrationProbe, runVehiclePhysicsProbe } from '../vehicle/VehiclePhysicsProbe';
 import { runTransmissionProbe } from '../vehicle/Transmission';
 import { InfiniteWorld } from '../world/InfiniteWorld';
 import { Atmosphere } from '../world/Atmosphere';
@@ -26,6 +27,7 @@ export class Game {
   private quality: GraphicsQuality = detectGraphicsQuality();
   private readonly world = new InfiniteWorld();
   private readonly vehicle = new Vehicle(this.world.road);
+  private readonly odometer = new Odometer(this.vehicle.position);
   private readonly atmosphere = new Atmosphere(this.scene, GRAPHICS_PROFILES[this.quality]);
   private readonly cameraController = new CameraController(this.camera, this.world.road);
   private readonly autopilot = new AutopilotController(this.world.road);
@@ -53,6 +55,7 @@ export class Game {
       if (debugLateralValue !== null && Number.isFinite(debugLateral)) this.vehicle.placeForInspection(debugDistance, debugLateral);
       else this.vehicle.reset(debugDistance);
     }
+    this.odometer.sync(this.vehicle.position);
     this.ui = new UI(root, {
       start: () => this.start(), toggleAuto: () => this.toggleAuto(), reset: () => this.reset(),
       toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle(this.vehicle),
@@ -102,8 +105,15 @@ export class Game {
       const speedCalibration = runSpeedCalibrationProbe();
       this.renderer.domElement.dataset.speedCalibrationProbe = speedCalibration.passed ? 'passed' : 'failed';
       this.renderer.domElement.dataset.speedCalibrationResults = JSON.stringify(speedCalibration);
+      const odometerProbe = runOdometerProbe();
+      this.renderer.domElement.dataset.odometerProbe = odometerProbe.passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.odometerResults = JSON.stringify(odometerProbe);
+      const steeringProbe = runHighSpeedSteeringProbe();
+      this.renderer.domElement.dataset.highSpeedSteeringProbe = steeringProbe.passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.highSpeedSteeringResults = JSON.stringify(steeringProbe);
     }
     addEventListener('resize', this.onResize);
+    addEventListener('pagehide', () => this.odometer.flush());
     this.onResize();
     requestAnimationFrame(this.frame);
   }
@@ -178,6 +188,7 @@ export class Game {
   }
   private reset(): void {
     this.vehicle.reset();
+    this.odometer.sync(this.vehicle.position);
     this.world.update(this.vehicle.roadDistance, true);
     this.cameraController.snapTo(this.vehicle);
     this.accumulator = 0;
@@ -201,7 +212,9 @@ export class Game {
     this.atmosphere.update(this.vehicle.position);
     proceduralVegetationFactory.updateWind(time * 0.001);
     this.audio.update(this.vehicle.speed, !this.vehicle.onRoad, this.vehicle.rpm);
-    this.ui.update(this.vehicle.speed, this.autopilot.enabled, this.cruise.state, this.vehicle.gear, this.vehicle.rpm);
+    const odometer = this.odometer.state;
+    this.ui.update(this.vehicle.speed, this.autopilot.enabled, this.cruise.state, this.vehicle.gear, this.vehicle.rpm,
+      odometer.tripMeters, odometer.totalMeters);
     this.updateDiagnostics(frameDelta);
     this.renderer.render(this.scene, this.camera);
   };
@@ -227,6 +240,7 @@ export class Game {
       control = this.cruise.update(this.vehicle, manual);
     }
     this.vehicle.update(dt, control);
+    this.odometer.record(this.vehicle.position);
     const backfire = this.vehicle.consumeBackfire();
     if (backfire > 0) this.audio.triggerBackfire(backfire);
 
@@ -234,6 +248,7 @@ export class Game {
       const deltaZ = -this.vehicle.position.z;
       this.world.shiftOrigin(deltaZ, this.vehicle.roadDistance);
       this.vehicle.shiftOrigin(deltaZ);
+      this.odometer.sync(this.vehicle.position);
       this.cameraController.shiftOrigin(deltaZ);
     }
     this.world.update(this.vehicle.roadDistance);

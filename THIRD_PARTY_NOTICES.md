@@ -20,6 +20,13 @@ The full license texts for npm packages are included in their package directorie
 | Track | Artists | Provider | Usage information | Local path |
 | --- | --- | --- | --- | --- |
 | `flowers in my head` | DIECXLD, Prod.94 | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/flowersinmyhead) | `public/music/DIECXLD, Prod.94 - flowers in my head [NCS Release].mp3` |
+| `Give It To Me` | Tisoki, Cesqeaux | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/giveittome) | `public/music/Tisoki, Cesqeaux - Give It To Me [NCS Release].mp3` |
+| `Ignite` | Nat James, 22 Void Beats, VERB | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/verb-22voidbeats-natjames) | `public/music/Nat James, 22 Void Beats, VERB - Ignite [NCS Release].mp3` |
+| `Wonder (ft. Rarin & Bri Tolani)` | Rarin, Bri Tolani, Unknown Brain | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/Wonder) | `public/music/Rarin, Bri Tolani, Unknown Brain - Wonder (ft. Rarin & Bri Tolani) [NCS Release].mp3` |
+| `Mortals x Royalty Mashup` | Egzod, Neoni, Maestro Chives, Warriyo | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/MortalsxRoyalty) | `public/music/Egzod, Neoni, Maestro Chives, Warriyo - Mortals x Royalty Mashup [NCS Release].mp3` |
+| `Carry On` | Anna Yvette, Lost Sky | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/CarryOn) | `public/music/Anna Yvette, Lost Sky - Carry On [NCS Release].mp3` |
+| `Mortals (Hindi)` | Zeus X Crona, Warriyo, Panther | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/MortalsHindi) | `public/music/Zeus X Crona, Warriyo, Panther - Mortals (Hindi) [NCS Release].mp3` |
+| `Vienna (feat. PhiloSofie)` | James Mercy, PhiloSofie | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/Vienna) | `public/music/James Mercy, PhiloSofie - Vienna (feat. PhiloSofie) [NCS Release].mp3` |
 
 Music provided by NoCopyrightSounds. Free download/stream: https://ncs.io/flowersinmyhead
 

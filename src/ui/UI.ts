@@ -19,6 +19,8 @@ export class UI {
   readonly throttle: HTMLElement;
   readonly brake: HTMLElement;
   private readonly speed: HTMLElement;
+  private readonly tripDistance: HTMLElement;
+  private readonly totalDistance: HTMLElement;
   private readonly gearValue: HTMLElement;
   private readonly rpmFill: HTMLElement;
   private readonly autoStatus: HTMLElement;
@@ -39,6 +41,7 @@ export class UI {
         <div class="canvas-host" id="canvas-host"></div>
         <div class="hud">
           <div class="speed"><strong id="speed">0</strong><span>КМ/Ч</span><div class="gear-indicator"><small>GEAR</small><b id="gear-value">1</b><em>/6</em><i><u id="rpm-fill"></u></i></div></div>
+          <div class="odometer" aria-label="Пробег"><div><span>TRIP</span><strong id="trip-distance">0.0 km</strong></div><div><span>TOTAL</span><strong id="total-distance">0.0 km</strong></div></div>
           <div class="status" id="auto-status"><i></i>AUTO OFF</div>
           <div class="cruise-panel" id="cruise-panel">
             <button class="cruise-toggle" id="cruise-toggle" aria-label="Включить круиз-контроль" aria-pressed="true"><i></i><span>CRUISE</span></button>
@@ -69,7 +72,7 @@ export class UI {
             <h1>Quiet Mile</h1>
             <p>Дорога без финиша. Езжайте в своём ритме или доверьте путь автопилоту.</p>
             <div class="controls-copy">${IS_COARSE_POINTER
-              ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа · круиз 5–300 км/ч на панели</span>'
+              ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа · круиз 5–375 км/ч на панели</span>'
               : '<b>WASD / стрелки — управление</b><span>Газ временно ускоряет круиз · тормоз отключает его · P — автопилот</span>'}</div>
             <button id="start" class="start-button">START DRIVE <span>→</span></button>
             <small>Звук создаётся в браузере. Игра не отправляет данные.</small>
@@ -78,6 +81,7 @@ export class UI {
       </div>`;
     this.steering = this.required('steering'); this.throttle = this.required('throttle'); this.brake = this.required('brake');
     this.speed = this.required('speed'); this.gearValue = this.required('gear-value'); this.rpmFill = this.required('rpm-fill');
+    this.tripDistance = this.required('trip-distance'); this.totalDistance = this.required('total-distance');
     this.autoStatus = this.required('auto-status'); this.soundButton = this.required('sound') as HTMLButtonElement;
     this.startScreen = this.required('start-screen'); this.orientationHint = this.required('orientation-hint');
     this.debugPanel = this.required('debug-panel');
@@ -101,8 +105,11 @@ export class UI {
     this.onResize(); addEventListener('resize', this.onResize);
   }
 
-  update(speedMps: number, auto: boolean, cruise: CruiseState, gear: number, rpm: number): void {
+  update(speedMps: number, auto: boolean, cruise: CruiseState, gear: number, rpm: number,
+    tripMeters: number, totalMeters: number): void {
     this.speed.textContent = Math.round(mpsToKmh(Math.abs(speedMps))).toString();
+    this.tripDistance.textContent = `${(tripMeters / 1000).toFixed(1)} km`;
+    this.totalDistance.textContent = `${(totalMeters / 1000).toFixed(1)} km`;
     this.gearValue.textContent = gear.toString();
     this.rpmFill.style.transform = `scaleX(${Math.max(0, Math.min(1, (rpm - 900) / 5600))})`;
     this.autoStatus.classList.toggle('active', auto);
