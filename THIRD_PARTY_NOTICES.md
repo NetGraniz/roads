@@ -27,8 +27,33 @@ The full license texts for npm packages are included in their package directorie
 | `Carry On` | Anna Yvette, Lost Sky | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/CarryOn) | `public/music/Anna Yvette, Lost Sky - Carry On [NCS Release].mp3` |
 | `Mortals (Hindi)` | Zeus X Crona, Warriyo, Panther | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/MortalsHindi) | `public/music/Zeus X Crona, Warriyo, Panther - Mortals (Hindi) [NCS Release].mp3` |
 | `Vienna (feat. PhiloSofie)` | James Mercy, PhiloSofie | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [track page and required credit](https://ncs.io/Vienna) | `public/music/James Mercy, PhiloSofie - Vienna (feat. PhiloSofie) [NCS Release].mp3` |
+| `Do It All` | Rameses B, Southby, Wigal | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Rameses B, Southby, Wigal - Do It All [NCS Release].mp3` |
+| `CERBERUS` | TANTRON, More Plastic | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/TANTRON, More Plastic - CERBERUS [NCS Release].mp3` |
+| `SET ME FREE` | Sano | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Sano - SET ME FREE [NCS Release].mp3` |
+| `All Or Nothing` | No Hero, Tatsunoshin | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/No Hero, Tatsunoshin - All Or Nothing [NCS Release].mp3` |
+| `On My Mind` | Slenderino, Tatsunoshin | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Slenderino, Tatsunoshin - On My Mind [NCS Release].mp3` |
+| `Want Your Body` | Taylor Torrence, Kyra Mastro | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Taylor Torrence, Kyra Mastro - Want Your Body [NCS Release].mp3` |
+| `Sunrise (feat. fawlin)` | Tatsunoshin, fawlin | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Tatsunoshin, fawlin - Sunrise (feat. fawlin) [NCS Release].mp3` |
+| `Strobe` | NIVIRO | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/NIVIRO - Strobe [NCS Release].mp3` |
+| `Cash Out` | Schrandy | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Schrandy - Cash Out [NCS Release].mp3` |
+| `Pull Me Down` | CERES, TAME | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/CERES, TAME - Pull Me Down [NCS Release].mp3` |
+| `Action` | Alessia Labate, Conrad Taylor | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Alessia Labate, Conrad Taylor - Action [NCS Release].mp3` |
+| `Long Night` | JPB | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/JPB - Long Night [NCS Release].mp3` |
+| `Run For Your Life` | Tom Wilson | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Tom Wilson - Run For Your Life  [NCS Release].mp3` |
+| `DISTODD` | Todd Helder | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Todd Helder - DISTODD [NCS Release].mp3` |
+| `Royalty` | Maestro Chives, Egzod, Neoni | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Maestro Chives, Egzod, Neoni - Royalty [NCS Release].mp3` |
+| `Shudder` | EMM, Jim Yosef | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/EMM, Jim Yosef - Shudder [NCS Release].mp3` |
+| `Met You` | if found | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/if found - Met You [NCS Release].mp3` |
+| `Left Me Blind` | Halvorsen, VØNH, Raptures. | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Halvorsen, VØNH, Raptures. - Left Me Blind [NCS Release].mp3` |
+| `Can't Deny` | if found | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/if found - Can't Deny [NCS Release].mp3` |
+| `Game Over` | EMM, Egzod | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/EMM, Egzod - Game Over  [NCS Release].mp3` |
+| `Ropes` | Chandler Jewels, Dirty Palm | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Chandler Jewels, Dirty Palm - Ropes [NCS Release].mp3` |
+| `Got Me` | Nito-Onna, Poylow | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Nito-Onna, Poylow - Got Me [NCS Release].mp3` |
+| `Let Me Go` | Jimmy Rivler, Max Vermeulen, Almost Weekend | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Jimmy Rivler, Max Vermeulen, Almost Weekend - Let Me Go [NCS Release].mp3` |
+| `Ray Of Light` | Nieko, Zack Merci | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/Nieko, Zack Merci - Ray Of Light [NCS Release].mp3` |
+| `Avatar` | RYVN | NoCopyrightSounds | Non-commercial project use confirmed by the project owner; [NCS catalog](https://ncs.io/) | `public/music/RYVN - Avatar [NCS Release].mp3` |
 
-Music provided by NoCopyrightSounds. Free download/stream: https://ncs.io/flowersinmyhead
+Music provided by NoCopyrightSounds. Track-specific attribution is preserved above where available; the complete provider catalog is at https://ncs.io/.
 
 ## Installed transitive dependencies
 
