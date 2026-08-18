@@ -47,13 +47,10 @@ export interface VehicleConfig {
   maxSteeringAngleLowSpeed: number;
   maxSteeringAngleHighSpeed: number;
   steeringResponse: number;
-  steeringResponseHighSpeed: number;
   steeringReturnResponse: number;
-  steeringReturnResponseHighSpeed: number;
   yawResponse: number;
   maxRoadYawRate: number;
   maxGrassYawRate: number;
-  maxLateralAcceleration: number;
   lateralGripAsphalt: number;
   lateralGripGrass: number;
   terrainRecoveryStart: number;
@@ -76,15 +73,12 @@ export const VEHICLE_CONFIG: VehicleConfig = {
   maxForwardSpeed: kmhToMps(375),
   maxReverseSpeed: 7,
   maxSteeringAngleLowSpeed: 0.57,
-  maxSteeringAngleHighSpeed: 0.0567,
+  maxSteeringAngleHighSpeed: 0.025,
   steeringResponse: 6.8,
-  steeringResponseHighSpeed: 1.35,
   steeringReturnResponse: 9.5,
-  steeringReturnResponseHighSpeed: 2.4,
   yawResponse: 7.2,
   maxRoadYawRate: 0.78,
   maxGrassYawRate: 0.48,
-  maxLateralAcceleration: 5.2,
   lateralGripAsphalt: 6.4,
   lateralGripGrass: 2.35,
   terrainRecoveryStart: 58,
