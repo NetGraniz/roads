@@ -2,7 +2,7 @@
 
 Quiet Mile is an original open-source 3D browser game about an unhurried, endless drive through a procedurally generated landscape. There are no races, scores, missions, ads, analytics, cookies, API keys, or network requests during play.
 
-The road, terrain, car, rocks, road markings, roadside architecture, and sound are created in code. Vegetation uses a small audited set of locally bundled CC0 Poly Haven models, optimized into web-friendly GLB files with 1K textures and deterministic instancing. Each drive begins at a small parking overlook, while rare deterministic fuel stops and rest shelters appear farther along the road.
+The road, terrain, car, rocks, road markings, roadside architecture, vegetation, and sound are created in code. The forest uses original reusable procedural geometry without downloaded models or vegetation textures. Each drive begins at a small parking overlook, while rare deterministic fuel stops and rest shelters appear farther along the road.
 
 ![Quiet Mile gameplay](preview.png)
 
@@ -44,6 +44,7 @@ Desktop:
 - `F3` — toggle diagnostics and chunk bounds in development builds
 - `F4` — cycle development inspection views at 90° and 180°
 - `F6` — toggle the vehicle topology wireframe in development builds
+- `F7` — toggle procedural vegetation statistics in development builds
 
 On touch devices, the game displays a wide steering surface on the left and large throttle/brake controls on the right, plus **AUTO** and **RESET** buttons. Landscape orientation is recommended but portrait remains usable.
 
@@ -55,7 +56,9 @@ An automatic six-speed transmission gives each speed range its own drive ratio a
 
 ## Graphics
 
-The renderer uses sRGB output, ACES tone mapping, a procedural gradient sky, atmospheric fog, soft local shadows, and code-generated asphalt and terrain variation. Roadside vegetation comes from cached CC0 GLB sources: five conifers, five shrubs, four ferns, and four grass variants. Each repeated variant uses `InstancedMesh`; alpha foliage uses cutout `alphaTest` materials rather than blended transparency. Tree geometry has staggered NEAR/MID/FAR LOD tiers, while distant vegetation and shadows are reduced by the selected quality profile. Seed-derived transforms remain identical across chunk reuse, renderer resize, floating-origin shifts, and LOD changes.
+The renderer uses sRGB output, ACES tone mapping, a procedural gradient sky, atmospheric fog, soft local shadows, and code-generated asphalt and terrain variation. `ProceduralVegetationFactory` creates three irregular pines, three dense spruces, two young conifers, birch, aspen, five full-size shrubs, three low shrubs, two ferns, five grass clusters, dead trees, a stump, and a fallen branch. Trees use joined tapered trunks, real low-sided branch geometry, and many irregular solid foliage clusters rather than cone-on-cylinder primitives. Every repeated variant uses `InstancedMesh`, shared materials, subtle `instanceColor`, and texture-free procedural bark/foliage shading. Trees have staggered NEAR/MID/FAR LOD tiers; shrubs and ground plants have NEAR/MID tiers and disappear when too distant to matter.
+
+Wind is a lightweight vertex-shader deformation. Roots remain fixed, adult trunks barely move, and upper branches or small plants receive stronger phase-varied motion. Seed-derived placement and transforms remain identical across chunk reuse, renderer resize, floating-origin shifts, quality changes, and LOD changes.
 
 The HUD offers three quality profiles. **LOW** reduces pixel density, shadows, vegetation, and viewing distance for modest phones. **MEDIUM** is the balanced default for powerful mobile devices and typical laptops. **HIGH** increases vegetation, shadow resolution, and atmospheric range for desktop hardware. The initial profile is selected automatically and the choice is remembered locally.
 
@@ -72,7 +75,7 @@ Landscape detail is split into near (88 m), mid (280 m), and far (820 m) zones. 
 ## Architecture
 
 - `src/game` — main loop, renderer, scene, resize handling, damped cameras
-- `src/world` — deterministic road function, chunk pool, terrain, shared vegetation asset cache, instancing, and LOD
+- `src/world` — deterministic road function, chunk pool, terrain, procedural vegetation factory, instancing, shader wind, and LOD
 - `src/vehicle` — original lofted muscle-coupe model, lightweight vehicle dynamics, autopilot
 - `src/input` — keyboard and Pointer Events input
 - `src/audio` — synthesized engine and band-limited tire rumble, plus a very low-level oscillator airflow layer without looping white-noise wind
@@ -112,4 +115,4 @@ The repository also includes `wrangler.jsonc` for deployments created as a Cloud
 
 ## License
 
-Original project code is available under the [MIT License](LICENSE). Runtime and build dependencies use permissive licenses suitable for commercial use; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Vegetation provenance, original source statistics, CC0 status, local paths, and optimization results are recorded in [`public/assets/vegetation/ASSET_LICENSES.md`](public/assets/vegetation/ASSET_LICENSES.md).
+Original project code is available under the [MIT License](LICENSE). Runtime and build dependencies use permissive licenses suitable for commercial use; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). All vegetation code and geometry are part of the original MIT-licensed project.

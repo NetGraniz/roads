@@ -13,6 +13,7 @@ import { runVehiclePhysicsProbe } from '../vehicle/VehiclePhysicsProbe';
 import { runTransmissionProbe } from '../vehicle/Transmission';
 import { InfiniteWorld } from '../world/InfiniteWorld';
 import { Atmosphere } from '../world/Atmosphere';
+import { proceduralVegetationFactory } from '../world/ProceduralVegetationFactory';
 import { CameraController } from './CameraController';
 import { createVehicleEnvironment } from './VehicleEnvironment';
 
@@ -34,6 +35,7 @@ export class Game {
   private readonly debugInspection = import.meta.env.DEV && new URLSearchParams(location.search).has('debugDistance');
   private started = false;
   private debugEnabled = false;
+  private vegetationDebugEnabled = false;
   private lastTime = performance.now();
   private accumulator = 0;
   private diagnosticsTimer = 0;
@@ -59,6 +61,7 @@ export class Game {
     this.input = new InputManager({
       toggleAutopilot: () => this.toggleAuto(), reset: () => this.reset(), toggleMute: () => this.toggleMute(),
       toggleCamera: () => this.cameraController.toggle(this.vehicle), toggleDebug: () => this.toggleDebug(),
+      toggleVegetationDebug: () => this.toggleVegetationDebug(),
       toggleFreeCamera: () => this.cameraController.toggleFreeCamera(this.vehicle),
       toggleVehicleWireframe: () => this.toggleVehicleWireframe(),
       toggleCruise: () => this.toggleCruise(), adjustCruise: (deltaKph) => this.cruise.adjustTargetKph(deltaKph)
@@ -154,9 +157,14 @@ export class Game {
   private toggleDebug(): void {
     if (!import.meta.env.DEV) return;
     this.debugEnabled = !this.debugEnabled;
-    this.ui.setDebug(this.debugEnabled);
+    this.ui.setDebug(this.debugEnabled || this.vegetationDebugEnabled);
     this.world.setDebugEnabled(this.debugEnabled);
     this.atmosphere.setDebugEnabled(this.debugEnabled);
+  }
+  private toggleVegetationDebug(): void {
+    if (!import.meta.env.DEV) return;
+    this.vegetationDebugEnabled = !this.vegetationDebugEnabled;
+    this.ui.setDebug(this.debugEnabled || this.vegetationDebugEnabled);
   }
   private toggleVehicleWireframe(): void {
     if (!import.meta.env.DEV) return;
@@ -185,6 +193,7 @@ export class Game {
     }
     this.cameraController.update(frameDelta, this.vehicle);
     this.atmosphere.update(this.vehicle.position);
+    proceduralVegetationFactory.updateWind(time * 0.001);
     this.audio.update(this.vehicle.speed, !this.vehicle.onRoad, this.vehicle.rpm);
     this.ui.update(this.vehicle.speed, this.autopilot.enabled, this.cruise.state, this.vehicle.gear, this.vehicle.rpm);
     this.updateDiagnostics(frameDelta);
@@ -249,6 +258,12 @@ export class Game {
     this.renderer.domElement.dataset.orbitYaw = cameraState.orbitYaw.toFixed(4);
     this.renderer.domElement.dataset.orbitPitch = cameraState.orbitPitch.toFixed(4);
     this.renderer.domElement.dataset.vegetationInstances = stats.vegetationInstances.toString();
+    this.renderer.domElement.dataset.treesNear = stats.treesNear.toString();
+    this.renderer.domElement.dataset.treesMid = stats.treesMid.toString();
+    this.renderer.domElement.dataset.treesFar = stats.treesFar.toString();
+    this.renderer.domElement.dataset.shrubs = stats.shrubs.toString();
+    this.renderer.domElement.dataset.grassPlants = stats.grassPlants.toString();
+    this.renderer.domElement.dataset.ferns = stats.ferns.toString();
     this.renderer.domElement.dataset.vegetationLayout = stats.vegetationLayoutFingerprint.toString();
     this.renderer.domElement.dataset.carTriangles = this.vehicle.getVisualTriangleCount().toString();
     this.renderer.domElement.dataset.carBodyTriangles = this.vehicle.getBodyTriangleCount().toString();
@@ -267,7 +282,21 @@ export class Game {
     this.renderer.domElement.dataset.cruiseAccelerating = this.cruise.accelerating ? 'true' : 'false';
     this.renderer.domElement.dataset.gear = this.vehicle.gear.toString();
     this.renderer.domElement.dataset.rpm = Math.round(this.vehicle.rpm).toString();
-    if (!import.meta.env.DEV || !this.debugEnabled) return;
+    if (!import.meta.env.DEV || (!this.debugEnabled && !this.vegetationDebugEnabled)) return;
+    if (this.vegetationDebugEnabled) {
+      const triangleRange = proceduralVegetationFactory.getTriangleSummary();
+      this.ui.updateDebug([
+        `VEGETATION DEBUG (F7)  FPS ${this.smoothedFps.toFixed(0)}  QUALITY ${this.quality.toUpperCase()}`,
+        `INSTANCES ${stats.vegetationInstances}  TREES N/M/F ${stats.treesNear}/${stats.treesMid}/${stats.treesFar}`,
+        `SHRUBS ${stats.shrubs}  FERNS ${stats.ferns}  GRASS ${stats.grassPlants}`,
+        `TREE TRIANGLES N ${triangleRange.nearTreeMin}-${triangleRange.nearTreeMax}`,
+        `TREE TRIANGLES M ${triangleRange.midTreeMin}-${triangleRange.midTreeMax}`,
+        `TREE TRIANGLES F ${triangleRange.farTreeMin}-${triangleRange.farTreeMax}`,
+        `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`,
+        `GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}`
+      ].join('\n'));
+      return;
+    }
     this.ui.updateDebug([
       `FPS ${this.smoothedFps.toFixed(0)}  SPEED ${(this.vehicle.speed * 3.6).toFixed(1)} km/h`,
       `POS ${this.vehicle.position.x.toFixed(1)}, ${this.vehicle.position.y.toFixed(1)}, ${this.vehicle.position.z.toFixed(1)}`,

@@ -2,7 +2,7 @@ import { Box3, Box3Helper, Group } from 'three';
 import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { RoadGenerator } from './RoadGenerator';
 import { StartArea } from './StartArea';
-import { vegetationAssetManager } from './VegetationAssetManager';
+import { proceduralVegetationFactory } from './ProceduralVegetationFactory';
 import { WorldChunk } from './WorldChunk';
 
 export interface WorldDebugStats {
@@ -16,6 +16,12 @@ export interface WorldDebugStats {
   vegetationInstances: number;
   vegetationLayoutFingerprint: number;
   roadsideFeatures: number;
+  treesNear: number;
+  treesMid: number;
+  treesFar: number;
+  shrubs: number;
+  grassPlants: number;
+  ferns: number;
 }
 
 /** Transactional streaming keyed by stable logical chunk indices. */
@@ -121,10 +127,15 @@ export class InfiniteWorld {
     let vegetationInstances = 0;
     let vegetationLayoutFingerprint = 2166136261;
     let roadsideFeatures = 0;
+    let treesNear = 0; let treesMid = 0; let treesFar = 0;
+    let shrubs = 0; let grassPlants = 0; let ferns = 0;
     this.group.traverse(() => sceneObjects++);
     for (const [index, chunk] of [...this.activeChunks].sort((a, b) => a[0] - b[0])) {
       vegetationInstances += chunk.getVegetationInstanceCount();
       roadsideFeatures += chunk.getRoadsideFeatureCount();
+      const vegetation = chunk.getVegetationStats();
+      treesNear += vegetation.treesNear; treesMid += vegetation.treesMid; treesFar += vegetation.treesFar;
+      shrubs += vegetation.shrubs; grassPlants += vegetation.grass; ferns += vegetation.ferns;
       vegetationLayoutFingerprint ^= index;
       vegetationLayoutFingerprint = Math.imul(vegetationLayoutFingerprint, 16777619);
       for (const value of chunk.getVegetationLogicalPositions()) {
@@ -142,7 +153,7 @@ export class InfiniteWorld {
       originOffsetZ: this.road.getOriginOffsetZ(),
       vegetationInstances,
       vegetationLayoutFingerprint: vegetationLayoutFingerprint >>> 0,
-      roadsideFeatures
+      roadsideFeatures, treesNear, treesMid, treesFar, shrubs, grassPlants, ferns
     };
   }
 
@@ -178,7 +189,7 @@ export class InfiniteWorld {
   }
 
   private acquireChunk(): WorldChunk {
-    const chunk = this.pool.pop() ?? new WorldChunk(this.road, vegetationAssetManager);
+    const chunk = this.pool.pop() ?? new WorldChunk(this.road, proceduralVegetationFactory);
     chunk.group.visible = true;
     if (this.profile) chunk.setQuality(this.profile);
     return chunk;

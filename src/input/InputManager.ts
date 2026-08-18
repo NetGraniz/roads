@@ -5,6 +5,7 @@ export interface InputActions {
   toggleMute: () => void;
   toggleCamera: () => void;
   toggleDebug: () => void;
+  toggleVegetationDebug: () => void;
   toggleFreeCamera: () => void;
   toggleVehicleWireframe: () => void;
   toggleCruise: () => void;
@@ -75,6 +76,7 @@ export class InputManager {
       if (event.code === 'F3') { event.preventDefault(); this.actions.toggleDebug(); }
       if (event.code === 'F4') { event.preventDefault(); this.actions.toggleFreeCamera(); }
       if (event.code === 'F6') { event.preventDefault(); this.actions.toggleVehicleWireframe(); }
+      if (event.code === 'F7') { event.preventDefault(); this.actions.toggleVegetationDebug(); }
     }
     this.keys.add(event.code);
   };

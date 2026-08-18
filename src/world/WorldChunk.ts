@@ -6,8 +6,8 @@ import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { hash01 } from './SeededRandom';
 import { RoadGenerator, type RoadSample } from './RoadGenerator';
 import { RoadsideFeature } from './RoadsideFeature';
-import type { VegetationAssetManager } from './VegetationAssetManager';
-import { VegetationChunkRenderer } from './VegetationChunkRenderer';
+import type { ProceduralVegetationFactory } from './ProceduralVegetationFactory';
+import { VegetationChunkRenderer, type VegetationRenderStats } from './VegetationChunkRenderer';
 import { materials } from './WorldMaterials';
 
 const tempMatrix = new Matrix4();
@@ -82,11 +82,11 @@ export class WorldChunk {
   private vegetationScale = 1;
   index = Number.NaN;
 
-  constructor(private readonly roadGenerator: RoadGenerator, assets: VegetationAssetManager) {
+  constructor(private readonly roadGenerator: RoadGenerator, factory: ProceduralVegetationFactory) {
     this.sampleA = roadGenerator.sample(0);
     this.sampleB = roadGenerator.sample(0);
     this.roadsideFeature = new RoadsideFeature(roadGenerator);
-    this.vegetation = new VegetationChunkRenderer(roadGenerator, this.roadsideFeature, assets);
+    this.vegetation = new VegetationChunkRenderer(roadGenerator, this.roadsideFeature, factory);
     this.group.add(this.leftFarTerrain, this.rightFarTerrain, this.leftMidTerrain, this.rightMidTerrain,
       this.leftTerrain, this.rightTerrain, this.leftSkirt, this.rightSkirt,
       this.leftVerge, this.rightVerge, this.leftShoulder, this.rightShoulder, this.road,
@@ -147,6 +147,8 @@ export class WorldChunk {
   getVegetationInstanceCount(): number {
     return this.vegetation.getInstanceCount() + this.rocks.count;
   }
+
+  getVegetationStats(): VegetationRenderStats { return this.vegetation.getStats(); }
 
   getRoadsideFeatureCount(): number { return this.roadsideFeature.getCount(); }
 
