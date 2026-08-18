@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { CONFIG, VEHICLE_CONFIG } from '../config/gameConfig';
+import { kmhToMps, mpsToKmh } from '../config/speedUnits';
 import type { VehicleControls } from './VehicleControls';
 
 export interface CruiseState {
@@ -34,7 +35,7 @@ export class CruiseController {
   }
 
   adjustTargetKph(delta: number): void { this.setTargetKph(this.targetKph + delta); }
-  get targetSpeedMps(): number { return this.targetKph / 3.6; }
+  get targetSpeedMps(): number { return kmhToMps(this.targetKph); }
   get state(): CruiseState { return { enabled: this.enabled, targetKph: this.targetKph, accelerating: this.accelerating }; }
 
   update(vehicle: { speed: number }, manual: VehicleControls): VehicleControls {
@@ -118,5 +119,5 @@ function simulateCruiseTargetForProbe(targetKph: number): number {
       - resistance - VEHICLE_CONFIG.aerodynamicDrag * speed * speed;
     speed = MathUtils.clamp(speed + force / VEHICLE_CONFIG.mass * dt, 0, VEHICLE_CONFIG.maxForwardSpeed * 1.04);
   }
-  return speed * 3.6;
+  return mpsToKmh(speed);
 }

@@ -1,4 +1,5 @@
 import { CONFIG, IS_COARSE_POINTER, type GraphicsQuality } from '../config/gameConfig';
+import { mpsToKmh } from '../config/speedUnits';
 import type { CruiseState } from '../vehicle/CruiseController';
 
 export interface UIActions {
@@ -101,7 +102,7 @@ export class UI {
   }
 
   update(speedMps: number, auto: boolean, cruise: CruiseState, gear: number, rpm: number): void {
-    this.speed.textContent = Math.round(Math.abs(speedMps) * 3.6).toString();
+    this.speed.textContent = Math.round(mpsToKmh(Math.abs(speedMps))).toString();
     this.gearValue.textContent = gear.toString();
     this.rpmFill.style.transform = `scaleX(${Math.max(0, Math.min(1, (rpm - 900) / 5600))})`;
     this.autoStatus.classList.toggle('active', auto);

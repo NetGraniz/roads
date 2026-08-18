@@ -1,3 +1,5 @@
+import { kmhToMps } from './speedUnits';
+
 export const CONFIG = {
   seed: 731_947,
   road: { width: 9.2, shoulderWidth: 2.3, chunkLength: 72, chunkSegments: 24 },
@@ -23,7 +25,7 @@ export const CONFIG = {
     torqueMultipliers: [1.32, 1.19, 1.08, 1, 0.96, 0.93],
     shiftDuration: 0.24
   },
-  autopilot: { cruiseSpeed: 25, minimumCornerSpeed: 13 },
+  autopilot: { cruiseSpeed: kmhToMps(90), minimumCornerSpeed: kmhToMps(47) },
   physics: { fixedDt: 1 / 60, maxFrameDelta: 0.1 }
 } as const;
 
@@ -68,7 +70,7 @@ export const VEHICLE_CONFIG: VehicleConfig = {
   rollingResistance: 270,
   grassRollingResistance: 2700,
   aerodynamicDrag: 0.42,
-  maxForwardSpeed: 300 / 3.6,
+  maxForwardSpeed: kmhToMps(300),
   maxReverseSpeed: 7,
   maxSteeringAngleLowSpeed: 0.57,
   maxSteeringAngleHighSpeed: 0.025,

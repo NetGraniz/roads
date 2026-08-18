@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { CONFIG, VEHICLE_CONFIG } from '../config/gameConfig';
+import { kmhToMps } from '../config/speedUnits';
 import type { RoadGenerator, RoadSample } from '../world/RoadGenerator';
 import type { Vehicle } from './Vehicle';
 import type { VehicleControls } from './VehicleControls';
@@ -30,7 +31,7 @@ export class AutopilotController {
 
     const bend = Math.max(Math.abs(this.wrapAngle(this.mid.heading - vehicle.heading)), Math.abs(this.wrapAngle(this.far.heading - this.mid.heading)) * 1.4);
     const curvaturePenalty = Math.min(1, bend / 0.42);
-    const cruiseSpeed = MathUtils.clamp(requestedSpeed, CONFIG.cruise.minimumKph / 3.6, CONFIG.cruise.maximumKph / 3.6);
+    const cruiseSpeed = MathUtils.clamp(requestedSpeed, kmhToMps(CONFIG.cruise.minimumKph), kmhToMps(CONFIG.cruise.maximumKph));
     const cornerSpeed = Math.min(cruiseSpeed, CONFIG.autopilot.minimumCornerSpeed);
     const targetSpeed = cruiseSpeed + (cornerSpeed - cruiseSpeed) * curvaturePenalty;
     const error = targetSpeed - vehicle.speed;

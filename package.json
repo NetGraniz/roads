@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "music:manifest": "node scripts/generate-music-manifest.mjs",
+    "predev": "npm run music:manifest",
     "dev": "vite",
+    "prebuild": "npm run music:manifest",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty false",
     "preview": "vite preview"
