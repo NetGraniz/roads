@@ -56,7 +56,9 @@ On touch devices, the game displays a wide steering surface on the left and larg
 
 Steering takes over from autopilot immediately, while braking disengages both autopilot and cruise control. The accelerator remains available as a temporary speed override.
 
-The instrument-style cruise panel sets a shared target from 5 to 300 km/h for both manual driving and autopilot. In manual mode cruise controls the pedals while the player steers. Holding the accelerator temporarily overrides the target for a smooth boost; releasing it returns to the selected speed. Braking disengages both cruise control and autopilot. Steering takes over from autopilot without dropping the active cruise target.
+The instrument-style cruise panel sets a shared target from 5 to 375 km/h for both manual driving and autopilot. In manual mode cruise controls the pedals while the player steers. Holding the accelerator temporarily overrides the target for a smooth boost; releasing it returns to the selected speed. Braking disengages both cruise control and autopilot. Steering takes over from autopilot without dropping the active cruise target.
+
+The HUD odometer measures the car's actual three-dimensional displacement. `TRIP` starts at zero on every page load, while `TOTAL` is retained locally between sessions. Reset and floating-origin repositioning re-anchor the measurement and never add teleport distance.
 
 An automatic six-speed transmission gives each speed range its own drive ratio and uses hysteresis for stable shifts. The HUD reports the current gear and engine RPM. Upshifts under load briefly interrupt torque, move the body on its mounts, drop the synthesized engine pitch, and may trigger code-generated exhaust flames and a short Web Audio backfire pop.
 

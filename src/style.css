@@ -7,6 +7,8 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 .speed { position: absolute; left: max(28px, env(safe-area-inset-left)); bottom: max(28px, env(safe-area-inset-bottom)); display: flex; align-items: baseline; gap: 8px; text-shadow: 0 2px 14px #20333780; }
 .speed strong { font-size: clamp(2.8rem, 7vw, 5.8rem); font-weight: 350; letter-spacing: -.07em; line-height: .8; font-variant-numeric: tabular-nums; }
 .speed span { font-size: .68rem; font-weight: 750; letter-spacing: .18em; opacity: .82; }
+.odometer { position: absolute; left: max(30px, env(safe-area-inset-left)); bottom: max(112px, calc(env(safe-area-inset-bottom) + 84px)); min-width: 154px; padding: 10px 13px; border: 1px solid #ffffff1c; border-radius: 13px; background: #14292da8; backdrop-filter: blur(10px); display: grid; gap: 5px; font-variant-numeric: tabular-nums; }
+.odometer div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }.odometer span { color: #d7ef8a; font-size: .49rem; font-weight: 850; letter-spacing: .14em; }.odometer strong { font-size: .72rem; font-weight: 620; }
 .gear-indicator { margin-left: 10px; padding-left: 15px; border-left: 1px solid #f8f5e84a; display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto auto; align-items: baseline; column-gap: 3px; min-width: 54px; text-shadow: 0 2px 12px #14272c99; }
 .gear-indicator small { grid-column: 1 / 3; font-size: .46rem; font-weight: 800; letter-spacing: .16em; opacity: .6; }
 .gear-indicator b { font-size: 1.7rem; font-weight: 560; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -75,6 +77,7 @@ h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .
   .pedal:active { background: #d7ef8a99; color: #17353c; }.gas { height: 112px; }.brake { height: 82px; }
   .auto-touch, .reset-touch { pointer-events: auto; position: absolute; top: max(24px, env(safe-area-inset-top)); padding: 13px 16px; border-radius: 99px; background: #1e3138a6; font-size: .68rem; font-weight: 800; }
   .auto-touch { right: max(18px, env(safe-area-inset-right)); }.reset-touch { left: max(18px, env(safe-area-inset-left)); }
+  .odometer { left: max(18px, env(safe-area-inset-left)); top: max(78px, calc(env(safe-area-inset-top) + 56px)); bottom: auto; min-width: 138px; padding: 8px 10px; }
 }
 @media (pointer: coarse) and (orientation: portrait) {
   .orientation-hint.visible { display: block; position: absolute; z-index: 5; left: 50%; bottom: 155px; transform: translateX(-50%); text-align: center; color: white; background: #19363cc4; padding: 12px 18px; border-radius: 14px; font-size: .72rem; letter-spacing: .04em; }
