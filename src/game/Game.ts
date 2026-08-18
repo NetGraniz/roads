@@ -12,7 +12,7 @@ import { CruiseController, runCruiseControllerProbe } from '../vehicle/CruiseCon
 import { Vehicle } from '../vehicle/Vehicle';
 import { Odometer, runOdometerProbe } from '../vehicle/Odometer';
 import type { VehicleControls } from '../vehicle/VehicleControls';
-import { runHighSpeedSteeringProbe, runSpeedCalibrationProbe, runVehiclePhysicsProbe } from '../vehicle/VehiclePhysicsProbe';
+import { runSpeedCalibrationProbe, runVehiclePhysicsProbe } from '../vehicle/VehiclePhysicsProbe';
 import { runTransmissionProbe } from '../vehicle/Transmission';
 import { InfiniteWorld } from '../world/InfiniteWorld';
 import { Atmosphere } from '../world/Atmosphere';
@@ -108,9 +108,6 @@ export class Game {
       const odometerProbe = runOdometerProbe();
       this.renderer.domElement.dataset.odometerProbe = odometerProbe.passed ? 'passed' : 'failed';
       this.renderer.domElement.dataset.odometerResults = JSON.stringify(odometerProbe);
-      const steeringProbe = runHighSpeedSteeringProbe();
-      this.renderer.domElement.dataset.highSpeedSteeringProbe = steeringProbe.passed ? 'passed' : 'failed';
-      this.renderer.domElement.dataset.highSpeedSteeringResults = JSON.stringify(steeringProbe);
     }
     addEventListener('resize', this.onResize);
     addEventListener('pagehide', () => this.odometer.flush());

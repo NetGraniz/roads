@@ -38,21 +38,6 @@ export interface SpeedCalibrationProbe {
   passed: boolean;
 }
 
-export interface HighSpeedSteeringSample {
-  speedKph: number;
-  maximumAngleDegrees: number;
-  resultingAngleDegrees: number;
-  headingChangeDegrees: number;
-  yawRateDegreesPerSecond: number;
-}
-
-export interface HighSpeedSteeringProbe {
-  samples: readonly HighSpeedSteeringSample[];
-  smoothLimits: boolean;
-  stableAtMaximum: boolean;
-  passed: boolean;
-}
-
 const idle: VehicleControls = { throttle: 0, brake: 0, steering: 0 };
 
 function simulate(vehicle: Vehicle, controls: VehicleControls, seconds: number): void {
@@ -130,34 +115,6 @@ export function runSpeedCalibrationProbe(): SpeedCalibrationProbe {
   return cachedCalibration;
 }
 
-let cachedSteeringProbe: HighSpeedSteeringProbe | undefined;
-
-export function runHighSpeedSteeringProbe(): HighSpeedSteeringProbe {
-  if (cachedSteeringProbe) return cachedSteeringProbe;
-  const road = new RoadGenerator(91_733);
-  const samples = [100, 200, 300, 375].map((speedKph): HighSpeedSteeringSample => {
-    const vehicle = vehicleAtSpeed(road, kmhToMps(speedKph));
-    const initialHeading = vehicle.heading;
-    simulate(vehicle, { throttle: 0, brake: 0, steering: 1 }, 1);
-    return {
-      speedKph,
-      maximumAngleDegrees: Vehicle.getMaximumSteeringAngle(kmhToMps(speedKph)) * 180 / Math.PI,
-      resultingAngleDegrees: Math.abs(vehicle.steeringAngle) * 180 / Math.PI,
-      headingChangeDegrees: Math.abs(vehicle.heading - initialHeading) * 180 / Math.PI,
-      yawRateDegreesPerSecond: Math.abs(vehicle.yawRate) * 180 / Math.PI
-    };
-  });
-  const limits = samples.map((sample) => sample.maximumAngleDegrees);
-  const smoothLimits = limits.every((value, index) => index === 0 || value < limits[index - 1]);
-  const maximum = samples[samples.length - 1];
-  const stableAtMaximum = maximum.maximumAngleDegrees >= 3 && maximum.maximumAngleDegrees <= 3.5
-    && maximum.resultingAngleDegrees <= maximum.maximumAngleDegrees + 0.05
-    && maximum.headingChangeDegrees < 4
-    && maximum.yawRateDegreesPerSecond < 3.2;
-  cachedSteeringProbe = { samples, smoothLimits, stableAtMaximum, passed: smoothLimits && stableAtMaximum };
-  return cachedSteeringProbe;
-}
-
 export function runVehiclePhysicsProbe(): PhysicsProbeResults {
   const road = new RoadGenerator(91_733);
   const straight = vehicleAtSpeed(road, 0);
@@ -174,10 +131,14 @@ export function runVehiclePhysicsProbe(): PhysicsProbeResults {
   const rightTurn = vehicleAtSpeed(road, 8);
   const rightHeading = rightTurn.heading;
   simulate(rightTurn, { throttle: 0.25, brake: 0, steering: 1 }, 1.4);
+  const lowSpeedAngle = Math.abs(rightTurn.steeringAngle);
 
   const leftTurn = vehicleAtSpeed(road, 8);
   const leftHeading = leftTurn.heading;
   simulate(leftTurn, { throttle: 0.25, brake: 0, steering: -1 }, 1.4);
+
+  const highSpeed = vehicleAtSpeed(road, 31);
+  simulate(highSpeed, { throttle: 0, brake: 0, steering: 1 }, 0.8);
 
   const offroad = vehicleAtSpeed(road, 20);
   offroad.position.addScaledVector(offroad.projection.right, CONFIG.road.width * 0.5 + 7);
@@ -214,7 +175,8 @@ export function runVehiclePhysicsProbe(): PhysicsProbeResults {
     zeroSpeedSteering: Math.abs(stopped.heading - stoppedHeading) < 0.0001 && Math.abs(stopped.steeringAngle) > 0.35,
     lowSpeedRight: rightTurn.heading < rightHeading - 0.12 && rightTurn.yawRate < 0,
     lowSpeedLeft: leftTurn.heading > leftHeading + 0.12 && leftTurn.yawRate > 0,
-    highSpeedSteering: runHighSpeedSteeringProbe().passed,
+    highSpeedSteering: Math.abs(highSpeed.steeringAngle) < lowSpeedAngle * 0.55
+      && Math.abs(highSpeed.yawRate) <= VEHICLE_CONFIG.maxRoadYawRate,
     offroadResistance: !offroad.onRoad && Math.abs(offroad.speed) < 15,
     coastingInertia: coasting.speed > 15 && coasting.speed < 20,
     brakingAndReverse: braking.speed > 0 && braking.speed < 14 && reverse.speed < -1 && reverse.speed >= -VEHICLE_CONFIG.maxReverseSpeed * 1.12,

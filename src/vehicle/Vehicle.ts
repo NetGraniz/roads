@@ -5,9 +5,6 @@ import type { VehicleControls } from './VehicleControls';
 import { VehicleModel } from './VehicleModel';
 import { Transmission } from './Transmission';
 
-const STEERING_SPEED_KPH = [0, 50, 100, 150, 200, 250, 300, 375] as const;
-const STEERING_ANGLE_DEGREES = [32, 25, 17, 12, 8, 6, 4.5, 3.25] as const;
-
 export interface VehicleState {
   position: Vector3;
   velocity: Vector3;
@@ -69,12 +66,11 @@ export class Vehicle implements VehicleState {
     this.longitudinalVelocity = this.velocity.dot(this.forward);
     this.lateralVelocity = this.velocity.dot(this.right);
 
-    const speedRatio = MathUtils.smoothstep(Math.abs(this.longitudinalVelocity), 19.44, config.maxForwardSpeed);
-    const maxSteering = Vehicle.getMaximumSteeringAngle(Math.abs(this.longitudinalVelocity));
+    const steeringFalloff = 1 / (1 + (Math.abs(this.longitudinalVelocity) / 16) ** 2);
+    const maxSteering = config.maxSteeringAngleHighSpeed
+      + (config.maxSteeringAngleLowSpeed - config.maxSteeringAngleHighSpeed) * steeringFalloff;
     const targetSteering = MathUtils.clamp(control.steering, -1, 1) * maxSteering;
-    const steeringResponse = Math.abs(control.steering) < 0.001
-      ? MathUtils.lerp(config.steeringReturnResponse, config.steeringReturnResponseHighSpeed, speedRatio)
-      : MathUtils.lerp(config.steeringResponse, config.steeringResponseHighSpeed, speedRatio);
+    const steeringResponse = Math.abs(control.steering) < 0.001 ? config.steeringReturnResponse : config.steeringResponse;
     this.steeringAngle = MathUtils.lerp(this.steeringAngle, targetSteering, 1 - Math.exp(-steeringResponse * dt));
 
     const traction = this.onRoad ? 1 : 0.52;
@@ -120,9 +116,7 @@ export class Vehicle implements VehicleState {
     const targetYawRate = Math.abs(this.longitudinalVelocity) > 0.12
       ? -this.longitudinalVelocity / config.wheelBase * Math.tan(this.steeringAngle) * (this.onRoad ? 1 : 0.72)
       : 0;
-    const surfaceYawLimit = this.onRoad ? config.maxRoadYawRate : config.maxGrassYawRate;
-    const lateralAccelerationYawLimit = config.maxLateralAcceleration / Math.max(6, Math.abs(this.longitudinalVelocity));
-    const yawLimit = Math.min(surfaceYawLimit, lateralAccelerationYawLimit);
+    const yawLimit = this.onRoad ? config.maxRoadYawRate : config.maxGrassYawRate;
     this.yawRate = MathUtils.lerp(
       this.yawRate,
       MathUtils.clamp(targetYawRate, -yawLimit, yawLimit),
@@ -231,18 +225,6 @@ export class Vehicle implements VehicleState {
     const intensity = this.backfirePending;
     this.backfirePending = 0;
     return intensity;
-  }
-
-  static getMaximumSteeringAngle(speedMps: number): number {
-    const speedKph = Math.abs(speedMps) * 3.6;
-    for (let index = 1; index < STEERING_SPEED_KPH.length; index++) {
-      const upperSpeed = STEERING_SPEED_KPH[index];
-      if (speedKph > upperSpeed) continue;
-      const lowerSpeed = STEERING_SPEED_KPH[index - 1];
-      const blend = MathUtils.smoothstep(speedKph, lowerSpeed, upperSpeed);
-      return MathUtils.degToRad(MathUtils.lerp(STEERING_ANGLE_DEGREES[index - 1], STEERING_ANGLE_DEGREES[index], blend));
-    }
-    return VEHICLE_CONFIG.maxSteeringAngleHighSpeed;
   }
 
   private placeAtStartParking(): void {
