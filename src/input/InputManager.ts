@@ -1,4 +1,5 @@
 import type { VehicleControls } from '../vehicle/VehicleControls';
+import type { SpecialWorldRegionType } from '../world/WorldRegionDirector';
 export interface InputActions {
   toggleAutopilot: () => void;
   reset: () => void;
@@ -10,6 +11,7 @@ export interface InputActions {
   toggleVehicleWireframe: () => void;
   toggleCruise: () => void;
   adjustCruise: (deltaKph: number) => void;
+  jumpToRegion: (type: SpecialWorldRegionType) => void;
 }
 
 const blockedKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
@@ -77,6 +79,9 @@ export class InputManager {
       if (event.code === 'F4') { event.preventDefault(); this.actions.toggleFreeCamera(); }
       if (event.code === 'F6') { event.preventDefault(); this.actions.toggleVehicleWireframe(); }
       if (event.code === 'F7') { event.preventDefault(); this.actions.toggleVegetationDebug(); }
+      if (import.meta.env.DEV && event.code === 'F8') { event.preventDefault(); this.actions.jumpToRegion('fields'); }
+      if (import.meta.env.DEV && event.code === 'F9') { event.preventDefault(); this.actions.jumpToRegion('coast'); }
+      if (import.meta.env.DEV && event.code === 'F10') { event.preventDefault(); this.actions.jumpToRegion('river_bridge'); }
     }
     this.keys.add(event.code);
   };

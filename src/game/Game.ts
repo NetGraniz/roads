@@ -26,6 +26,7 @@ import { InfiniteWorld } from '../world/InfiniteWorld';
 import { Atmosphere } from '../world/Atmosphere';
 import { proceduralVegetationFactory } from '../world/ProceduralVegetationFactory';
 import { updateWaterTime } from '../world/WorldMaterials';
+import { runRegionScheduleProbe, type SpecialWorldRegionType } from '../world/WorldRegionDirector';
 import { CameraController } from './CameraController';
 import { createVehicleEnvironment } from './VehicleEnvironment';
 import { getNormalizedSpeedEffect, runSpeedEffectsProbe, SpeedStreakPass } from './SpeedEffects';
@@ -101,7 +102,8 @@ export class Game {
       toggleVegetationDebug: () => this.toggleVegetationDebug(),
       toggleFreeCamera: () => this.cameraController.toggleFreeCamera(this.vehicle),
       toggleVehicleWireframe: () => this.toggleVehicleWireframe(),
-      toggleCruise: () => this.toggleCruise(), adjustCruise: (deltaKph) => this.cruise.adjustTargetKph(deltaKph)
+      toggleCruise: () => this.toggleCruise(), adjustCruise: (deltaKph) => this.cruise.adjustTargetKph(deltaKph),
+      jumpToRegion: (type) => this.jumpToRegion(type)
     });
     this.input.bindTouch(this.ui.steering, this.ui.throttle, this.ui.brake);
     this.setupScene();
@@ -153,6 +155,16 @@ export class Game {
       const speedEffectsProbe = runSpeedEffectsProbe();
       this.renderer.domElement.dataset.speedEffectsProbe = speedEffectsProbe.passed ? 'passed' : 'failed';
       this.renderer.domElement.dataset.speedEffectsResults = JSON.stringify(speedEffectsProbe);
+      const regionProbe = runRegionScheduleProbe(CONFIG.seed);
+      this.renderer.domElement.dataset.regionScheduleProbe = regionProbe.passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.regionScheduleResults = JSON.stringify(regionProbe);
+      this.renderer.domElement.dataset.bridgeSurfaceProbe = this.world.road.runBridgeSurfaceProbe() ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.regionContinuityProbe = this.world.road.runRegionContinuityProbe() ? 'passed' : 'failed';
+    }
+    if (import.meta.env.DEV && query.has('regionTest')) {
+      const lifecycle = this.world.runRegionLifecycleProbe();
+      this.renderer.domElement.dataset.regionLifecycleProbe = lifecycle.passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.regionLifecycleResults = JSON.stringify(lifecycle);
     }
     addEventListener('resize', this.onResize);
     addEventListener('pagehide', () => this.odometer.flush());
@@ -215,6 +227,19 @@ export class Game {
     }
   }
   private toggleMute(): void { this.ui.setMuted(this.audio.toggleMute()); }
+  private jumpToRegion(type: SpecialWorldRegionType): void {
+    if (!import.meta.env.DEV) return;
+    const region = this.world.road.regions.nextSpecial(this.vehicle.roadDistance, type);
+    const target = type === 'river_bridge'
+      ? Math.max(region.startDistance, region.bridgeStart - 220)
+      : region.startDistance + region.transitionDistance + 120;
+    this.vehicle.reset(target);
+    this.odometer.sync(this.vehicle.position);
+    this.world.update(target, true);
+    this.cameraController.snapTo(this.vehicle);
+    this.world.updateCameraLods(this.camera.position, true);
+    this.accumulator = 0;
+  }
   private toggleDebug(): void {
     this.debugEnabled = !this.debugEnabled;
     this.ui.setDebug(this.debugEnabled || this.vegetationDebugEnabled);
@@ -361,6 +386,8 @@ export class Game {
     if (!this.debugEnabled && !this.vegetationDebugEnabled && !this.stabilityDiagnostics) return;
     const stats = this.world.getDebugStats();
     const shadowState = this.atmosphere.getDebugState();
+    const region = this.world.road.regions.sample(this.vehicle.roadDistance);
+    const nextRegion = this.world.road.regions.nextSpecial(this.vehicle.roadDistance);
     if (!this.world.hasChunk(this.vehicle.currentChunkIndex)) this.worldInvariantFailures++;
     const cameraDistance = this.camera.position.distanceTo(this.vehicle.renderPosition);
     this.renderer.domElement.dataset.progress = this.vehicle.roadDistance.toFixed(1);
@@ -411,6 +438,14 @@ export class Game {
     this.renderer.domElement.dataset.geometries = this.renderer.info.memory.geometries.toString();
     this.renderer.domElement.dataset.textures = this.renderer.info.memory.textures.toString();
     this.renderer.domElement.dataset.roadsideFeatures = stats.roadsideFeatures.toString();
+    this.renderer.domElement.dataset.currentRegion = region.type;
+    this.renderer.domElement.dataset.regionId = region.regionId.toString();
+    this.renderer.domElement.dataset.regionStart = region.startDistance.toFixed(1);
+    this.renderer.domElement.dataset.regionEnd = region.endDistance.toFixed(1);
+    this.renderer.domElement.dataset.regionProgress = region.localT.toFixed(4);
+    this.renderer.domElement.dataset.nextSpecialRegion = nextRegion.type;
+    this.renderer.domElement.dataset.distanceToNextRegion = Math.max(0, nextRegion.startDistance - this.vehicle.roadDistance).toFixed(1);
+    this.renderer.domElement.dataset.bridgeSections = stats.bridgeSections.toString();
     this.renderer.domElement.dataset.cruiseEnabled = this.cruise.enabled ? 'true' : 'false';
     this.renderer.domElement.dataset.cruiseTargetKph = this.cruise.targetKph.toString();
     this.renderer.domElement.dataset.cruiseAccelerating = this.cruise.accelerating ? 'true' : 'false';
@@ -450,6 +485,8 @@ export class Game {
       `CHUNK GENERATION ${this.chunkGenerationMs.toFixed(2)} ms  SPEED ${mpsToKmh(this.vehicle.speed).toFixed(1)} km/h`,
       `POS ${this.vehicle.position.x.toFixed(1)}, ${this.vehicle.position.y.toFixed(1)}, ${this.vehicle.position.z.toFixed(1)}`,
       `ROAD ${this.vehicle.roadDistance.toFixed(1)}  CHUNK ${this.vehicle.currentChunkIndex}`,
+      `REGION ${region.type.toUpperCase()} #${region.regionId}  ${(region.startDistance/1000).toFixed(1)}..${Number.isFinite(region.endDistance) ? (region.endDistance/1000).toFixed(1) : '∞'} km  ${(region.localT*100).toFixed(1)}%`,
+      `NEXT ${nextRegion.type.toUpperCase()} IN ${(Math.max(0,nextRegion.startDistance-this.vehicle.roadDistance)/1000).toFixed(1)} km  BRIDGE SECTIONS ${stats.bridgeSections}`,
       `LATERAL ${this.vehicle.lateralDistance.toFixed(2)}  HEADING ${this.vehicle.heading.toFixed(3)}`,
       `STEER ${(this.vehicle.steeringAngle * 180 / Math.PI).toFixed(1)}°  YAW RATE ${this.vehicle.yawRate.toFixed(3)}`,
       `ACTIVE ROAD/TERRAIN/VEGETATION ${stats.chunks}/${stats.chunks}/${stats.chunks}`,
@@ -462,6 +499,7 @@ export class Game {
       `ORBIT yaw ${(cameraState.orbitYaw * 180 / Math.PI).toFixed(1)}° pitch ${(cameraState.orbitPitch * 180 / Math.PI).toFixed(1)}° d ${cameraState.orbitDistance.toFixed(1)}${cameraState.isUserOrbiting ? ' DRAG' : ''}`,
       `SUN ${shadowState.sun.x.toFixed(1)}, ${shadowState.sun.y.toFixed(1)}, ${shadowState.sun.z.toFixed(1)}  TARGET ${shadowState.target.x.toFixed(1)}, ${shadowState.target.y.toFixed(1)}, ${shadowState.target.z.toFixed(1)}`,
       `SHADOW ${shadowState.bounds}  INSPECT ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)  WIREFRAME F6`,
+      `DEV REGION JUMPS F8 FIELDS / F9 COAST / F10 RIVER_BRIDGE`,
       `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`,
       `SCENE OBJECTS ${stats.sceneObjects}  GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}`,
       `RENDER ${(this.settings.renderScale*100).toFixed(0)}%  DRAW ${this.settings.drawDistance}m  SHADOW ${this.settings.shadowResolution}`,

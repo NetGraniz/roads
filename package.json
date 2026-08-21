@@ -10,6 +10,7 @@
     "prebuild": "npm run music:manifest",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty false",
+    "test:regions": "node scripts/run-region-probes.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -26,6 +26,7 @@ export interface WorldDebugStats {
   oldestActiveChunk: number;
   newestActiveChunk: number;
   expectedActiveChunks: number;
+  bridgeSections: number;
 }
 
 export interface ChunkLeakSnapshot {
@@ -37,6 +38,15 @@ export interface ChunkLeakProbeResult {
   afterTwoMinutes: ChunkLeakSnapshot;
   afterThirtyMinutes: ChunkLeakSnapshot;
   passed: boolean;
+}
+
+export interface RegionLifecycleProbeResult {
+  passed: boolean;
+  distanceTested: number;
+  regionsSeen: string[];
+  maximumActiveChunks: number;
+  maximumSceneObjects: number;
+  maximumBridgeSections: number;
 }
 
 /** Transactional streaming keyed by stable logical chunk indices. */
@@ -233,11 +243,47 @@ export class InfiniteWorld {
     return { afterTwoMinutes, afterThirtyMinutes, passed };
   }
 
+  runRegionLifecycleProbe(maxDistance = 1_000_000): RegionLifecycleProbeResult {
+    const originalDistance = this.lastRoadDistance;
+    const originalOrigin = this.road.getOriginOffsetZ();
+    const regionsSeen = new Set<string>();
+    let maximumActiveChunks = 0;
+    let maximumSceneObjects = 0;
+    let maximumBridgeSections = 0;
+    let passed = true;
+    const step = CONFIG.road.chunkLength * 12;
+    for (let distance = 0; distance <= maxDistance; distance += step) {
+      const originDistance = distance - this.road.getOriginOffsetZ();
+      if (originDistance > CONFIG.world.floatingOriginThreshold) this.shiftOrigin(originDistance, distance);
+      this.update(distance);
+      const region = this.road.regions.sample(distance);
+      regionsSeen.add(region.type);
+      const stats = this.getDebugStats();
+      maximumActiveChunks = Math.max(maximumActiveChunks, stats.chunks);
+      maximumSceneObjects = Math.max(maximumSceneObjects, stats.sceneObjects);
+      maximumBridgeSections = Math.max(maximumBridgeSections, stats.bridgeSections);
+      if (stats.chunks !== stats.expectedActiveChunks || stats.bridgeSections > 14 ||
+        stats.oldestActiveChunk < stats.activeStart || stats.newestActiveChunk > stats.activeEnd) {
+        passed = false;
+        break;
+      }
+    }
+    passed = passed && ['forest', 'fields', 'coast', 'river_bridge'].every((type) => regionsSeen.has(type)) &&
+      maximumBridgeSections > 0;
+    this.shiftOrigin(originalOrigin - this.road.getOriginOffsetZ(), originalDistance);
+    this.update(originalDistance, true);
+    return {
+      passed, distanceTested: maxDistance, regionsSeen: [...regionsSeen], maximumActiveChunks,
+      maximumSceneObjects, maximumBridgeSections
+    };
+  }
+
   getDebugStats(): WorldDebugStats {
     let sceneObjects = 0;
     let vegetationInstances = 0;
     let vegetationLayoutFingerprint = 2166136261;
     let roadsideFeatures = 0;
+    let bridgeSections = 0;
     let treesNear = 0; let treesMid = 0; let treesFar = 0;
     let shrubs = 0; let grassPlants = 0; let ferns = 0;
     let oldestActiveChunk = Number.POSITIVE_INFINITY;
@@ -248,6 +294,7 @@ export class InfiniteWorld {
       newestActiveChunk = Math.max(newestActiveChunk, index);
       vegetationInstances += chunk.getVegetationInstanceCount();
       roadsideFeatures += chunk.getRoadsideFeatureCount();
+      bridgeSections += chunk.getBridgeSectionCount();
       const vegetation = chunk.getVegetationStats();
       treesNear += vegetation.treesNear; treesMid += vegetation.treesMid; treesFar += vegetation.treesFar;
       shrubs += vegetation.shrubs; grassPlants += vegetation.grass; ferns += vegetation.ferns;
@@ -268,7 +315,7 @@ export class InfiniteWorld {
       originOffsetZ: this.road.getOriginOffsetZ(),
       vegetationInstances,
       vegetationLayoutFingerprint: vegetationLayoutFingerprint >>> 0,
-      roadsideFeatures, treesNear, treesMid, treesFar, shrubs, grassPlants, ferns,
+      roadsideFeatures, bridgeSections, treesNear, treesMid, treesFar, shrubs, grassPlants, ferns,
       oldestActiveChunk: Number.isFinite(oldestActiveChunk) ? oldestActiveChunk : -1,
       newestActiveChunk: Number.isFinite(newestActiveChunk) ? newestActiveChunk : -1,
       expectedActiveChunks: Math.max(0, this.activeEnd - this.activeStart + 1)
