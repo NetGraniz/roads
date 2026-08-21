@@ -126,7 +126,6 @@ export class MusicPlayer {
     this.progress.addEventListener('pointerdown', () => { this.seeking = true; });
     this.progress.addEventListener('input', () => this.previewSeek());
     this.progress.addEventListener('change', () => this.commitSeek());
-    this.progress.addEventListener('pointerup', () => this.commitSeek());
     this.progress.addEventListener('pointercancel', () => { this.seeking = false; this.renderTimeline(); });
     this.volume.addEventListener('input', () => {
       this.musicVolume = Number(this.volume.value);
@@ -360,6 +359,10 @@ export class MusicPlayer {
     if (!Number.isFinite(duration) || duration <= 0) return;
     this.seeking = true;
     this.pendingSeekSeconds = Number(this.progress.value) / 1000 * duration;
+    // Apply the native range value immediately. On Chromium a click can emit
+    // pointerup before input/change; committing from pointerup used the stale
+    // zero value and restarted the track.
+    this.audio.currentTime = this.pendingSeekSeconds;
     this.elapsed.textContent = this.formatTime(this.pendingSeekSeconds);
   }
 

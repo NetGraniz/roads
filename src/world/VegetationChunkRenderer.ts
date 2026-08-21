@@ -79,25 +79,27 @@ export class VegetationChunkRenderer {
 
   setLod(distanceInChunks: number): void {
     const stagger = hash01(this.road.seed + 501, this.index, 0);
-    // Keep full silhouettes in the current and adjacent chunks so a tree never
-    // switches to its detailed mesh only when it is already beside the car.
-    const nearLimit = 1 + (stagger > 0.82 ? 1 : 0);
-    const midLimit = 4 + (stagger > 0.5 ? 1 : 0);
-    this.lod = distanceInChunks <= nearLimit ? 'near' : distanceInChunks <= midLimit ? 'mid' : distanceInChunks <= this.vegetationLodChunks ? 'far' : 'hidden';
+    const maxChunks = this.vegetationLodChunks;
+    const nearBase = Math.floor(maxChunks * 0.22);
+    const midBase = Math.max(nearBase, Math.floor(maxChunks * 0.55));
+    const nearLimit = Math.min(maxChunks, nearBase + (stagger > 0.82 ? 1 : 0));
+    const midLimit = Math.min(maxChunks, midBase + (stagger > 0.5 ? 1 : 0));
+    const withinDistance = distanceInChunks <= maxChunks;
+    this.lod = !withinDistance ? 'hidden' : distanceInChunks <= nearLimit ? 'near' : distanceInChunks <= midLimit ? 'mid' : 'far';
     for (let variantIndex = 0; variantIndex < this.trees.length; variantIndex++) {
       const batch = this.trees[variantIndex];
       const variantShift = hash01(this.road.seed + 907, this.index, variantIndex);
-      const localNear = nearLimit + (variantShift > 0.84 ? 1 : 0);
-      const localMid = midLimit + (variantShift > 0.58 ? 1 : 0);
-      batch.near.visible = distanceInChunks <= localNear;
-      batch.mid.visible = distanceInChunks > localNear && distanceInChunks <= localMid;
-      batch.far.visible = distanceInChunks > localMid && distanceInChunks <= this.vegetationLodChunks;
+      const localNear = Math.min(maxChunks, nearLimit + (variantShift > 0.84 ? 1 : 0));
+      const localMid = Math.min(maxChunks, midLimit + (variantShift > 0.58 ? 1 : 0));
+      batch.near.visible = withinDistance && distanceInChunks <= localNear;
+      batch.mid.visible = withinDistance && distanceInChunks > localNear && distanceInChunks <= localMid;
+      batch.far.visible = withinDistance && distanceInChunks > localMid;
       batch.near.castShadow = this.shadows && distanceInChunks <= 1;
       batch.mid.castShadow = this.shadows && this.quality === 'high' && distanceInChunks === 2 && variantIndex % 2 === 0;
       batch.far.castShadow = false;
     }
-    const showGroundNear = distanceInChunks <= (this.quality === 'high' ? 1 : 0);
-    const showGroundMid = distanceInChunks > 0 && distanceInChunks <= (this.quality === 'high' ? 2 : 1);
+    const showGroundNear = withinDistance && distanceInChunks <= (this.quality === 'high' ? 1 : 0);
+    const showGroundMid = withinDistance && distanceInChunks > 0 && distanceInChunks <= (this.quality === 'high' ? 2 : 1);
     this.setGroundVisibility(this.shrubs, showGroundNear, showGroundMid, this.shadows && distanceInChunks === 0);
     this.setGroundVisibility(this.ferns, showGroundNear, showGroundMid, false);
     this.setGroundVisibility(this.grass, distanceInChunks === 0, this.quality === 'high' && distanceInChunks === 1, false);

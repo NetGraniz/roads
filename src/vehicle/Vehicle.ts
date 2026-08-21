@@ -47,7 +47,15 @@ export class Vehicle implements VehicleState {
   private readonly right = new Vector3();
   private readonly previousPhysicsPosition = new Vector3();
   private previousPhysicsHeading = 0;
+  private previousSteeringAngle = 0;
   private wheelRotation = 0;
+  private previousWheelRotation = 0;
+  private bodyPitch = 0;
+  private previousBodyPitch = 0;
+  private bodyRoll = 0;
+  private previousBodyRoll = 0;
+  private bodyJoltOffset = 0;
+  private previousBodyJoltOffset = 0;
   private safeTick = 0;
   private longitudinalAcceleration = 0;
   private reverseEngaged = false;
@@ -71,6 +79,11 @@ export class Vehicle implements VehicleState {
   update(dt: number, control: VehicleControls): void {
     this.previousPhysicsPosition.copy(this.position);
     this.previousPhysicsHeading = this.heading;
+    this.previousSteeringAngle = this.steeringAngle;
+    this.previousWheelRotation = this.wheelRotation;
+    this.previousBodyPitch = this.bodyPitch;
+    this.previousBodyRoll = this.bodyRoll;
+    this.previousBodyJoltOffset = this.bodyJoltOffset;
     const config = VEHICLE_CONFIG;
     this.brakeIntensity = control.brake;
     this.getForwardVector(this.forward);
@@ -165,13 +178,11 @@ export class Vehicle implements VehicleState {
     const joltPulse = Math.sin((1 - joltEnvelope) * Math.PI) * joltEnvelope * this.shiftJoltDirection;
     const targetPitch = roadPitch + MathUtils.clamp(this.longitudinalAcceleration * 0.007, -0.04, 0.04) - joltPulse * 0.055;
     const targetRoll = MathUtils.clamp(-this.yawRate * this.longitudinalVelocity * 0.006, -0.085, 0.085);
-    this.visualRoot.rotation.x += (targetPitch - this.visualRoot.rotation.x) * (1 - Math.exp(-7 * dt));
-    this.visualRoot.rotation.z += (targetRoll - this.visualRoot.rotation.z) * (1 - Math.exp(-6 * dt));
-    this.visualRoot.position.z = joltPulse * 0.11;
+    this.bodyPitch += (targetPitch - this.bodyPitch) * (1 - Math.exp(-7 * dt));
+    this.bodyRoll += (targetRoll - this.bodyRoll) * (1 - Math.exp(-6 * dt));
+    this.bodyJoltOffset = joltPulse * 0.11;
 
     this.wheelRotation -= this.longitudinalVelocity * dt / config.wheelRadius;
-    for (const wheel of this.vehicleModel.wheels) wheel.rotation.x = this.wheelRotation;
-    this.updateFrontWheelSteering();
     this.vehicleModel.updateEffects(dt);
     this.longitudinalVelocity = this.velocity.dot(this.getForwardVector(this.forward));
     this.lateralVelocity = this.velocity.dot(this.getRightVector(this.right));
@@ -197,6 +208,10 @@ export class Vehicle implements VehicleState {
     this.shiftJoltTime = 0;
     this.shiftJoltDirection = 0;
     this.backfirePending = 0;
+    this.bodyPitch = this.previousBodyPitch = 0;
+    this.bodyRoll = this.previousBodyRoll = 0;
+    this.bodyJoltOffset = this.previousBodyJoltOffset = 0;
+    this.previousSteeringAngle = 0;
     this.velocity.set(0, 0, 0);
     this.roadDistance = this.lastSafeRoadDistance = safeDistance;
     this.currentChunkIndex = Math.floor(safeDistance / CONFIG.road.chunkLength);
@@ -265,6 +280,12 @@ export class Vehicle implements VehicleState {
     this.renderHeading = this.previousPhysicsHeading + headingDelta * blend;
     this.group.position.copy(this.renderPosition);
     this.group.rotation.y = this.renderHeading;
+    this.visualRoot.rotation.x = MathUtils.lerp(this.previousBodyPitch, this.bodyPitch, blend);
+    this.visualRoot.rotation.z = MathUtils.lerp(this.previousBodyRoll, this.bodyRoll, blend);
+    this.visualRoot.position.z = MathUtils.lerp(this.previousBodyJoltOffset, this.bodyJoltOffset, blend);
+    const renderedWheelRotation = MathUtils.lerp(this.previousWheelRotation, this.wheelRotation, blend);
+    for (const wheel of this.vehicleModel.wheels) wheel.rotation.x = renderedWheelRotation;
+    this.updateFrontWheelSteering(MathUtils.lerp(this.previousSteeringAngle, this.steeringAngle, blend));
   }
 
   private createHeadlights(): void {
@@ -302,6 +323,14 @@ export class Vehicle implements VehicleState {
     this.renderHeading = this.heading;
     this.group.position.copy(this.position);
     this.group.rotation.y = this.heading;
+    this.previousSteeringAngle = this.steeringAngle;
+    this.previousWheelRotation = this.wheelRotation;
+    this.previousBodyPitch = this.bodyPitch;
+    this.previousBodyRoll = this.bodyRoll;
+    this.previousBodyJoltOffset = this.bodyJoltOffset;
+    this.visualRoot.rotation.x = this.bodyPitch;
+    this.visualRoot.rotation.z = this.bodyRoll;
+    this.visualRoot.position.z = this.bodyJoltOffset;
   }
 
   private keepInsideTerrain(dt: number): void {
@@ -324,8 +353,7 @@ export class Vehicle implements VehicleState {
     this.lateralDistance = this.projection.lateralOffset;
   }
 
-  private updateFrontWheelSteering(): void {
-    const steering = this.steeringAngle;
+  private updateFrontWheelSteering(steering: number): void {
     this.vehicleModel.updateSteeringWheel(steering);
     if (Math.abs(steering) < 0.0001) {
       for (const pivot of this.vehicleModel.frontPivots) pivot.rotation.y = 0;
