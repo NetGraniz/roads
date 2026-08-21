@@ -140,10 +140,11 @@ export class VegetationChunkRenderer {
     const region = this.road.regions.sample(start + CONFIG.road.chunkLength * 0.5);
     const fieldsBlend = region.type === 'fields' ? region.blend : 0;
     const coastBlend = region.type === 'coast' ? region.blend : 0;
-    const treeRegionScale = (1 + (0.12 - 1) * fieldsBlend) * (1 + (0.42 - 1) * coastBlend);
-    const forestRegionScale = (1 + (0.05 - 1) * fieldsBlend) * (1 + (0.28 - 1) * coastBlend);
-    const grassRegionScale = (1 + (1.35 - 1) * fieldsBlend) * (1 + (0.72 - 1) * coastBlend);
-    const bushRegionScale = (1 + (0.72 - 1) * fieldsBlend) * (1 + (1.15 - 1) * coastBlend);
+    const riverBlend = region.type === 'river_bridge' ? region.blend : 0;
+    const treeRegionScale = (1 + (0.12 - 1) * fieldsBlend) * (1 + (0.42 - 1) * coastBlend) * (1 - riverBlend * 0.86);
+    const forestRegionScale = (1 + (0.05 - 1) * fieldsBlend) * (1 + (0.28 - 1) * coastBlend) * (1 - riverBlend * 0.94);
+    const grassRegionScale = (1 + (1.35 - 1) * fieldsBlend) * (1 + (0.72 - 1) * coastBlend) * (1 - riverBlend * 0.35);
+    const bushRegionScale = (1 + (0.72 - 1) * fieldsBlend) * (1 + (1.15 - 1) * coastBlend) * (1 - riverBlend * 0.5);
     const edgeTrees = Math.max(0, Math.round(CONFIG.world.treeDensity * this.treeScale * treeRegionScale));
     const forestTrees = Math.max(0, Math.round(CONFIG.world.forestWallDensity * this.treeScale * forestRegionScale));
     for (let i = 0; i < edgeTrees; i++) this.placeTree(i, start, false);
@@ -205,6 +206,7 @@ export class VegetationChunkRenderer {
       : 9.5 + hash01(this.road.seed + salt, this.index, clusterSeed + 3) * 52;
     let lateral = side * Math.max(7.8, baseLateral + (hash01(this.road.seed + salt, this.index, i * 7 + 4) - 0.5) * (distant ? 24 : 13));
     lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
+    lateral = this.road.adjustSceneryLateral(s, lateral);
     this.road.sample(s, this.sample); position.copy(this.sample.position).addScaledVector(this.sample.right, lateral);
     position.y = this.road.terrainHeight(position.x, position.z) - 0.045;
     const speciesRoll = hash01(this.road.seed + 301, this.index, i + salt * 2);
@@ -236,6 +238,7 @@ export class VegetationChunkRenderer {
     const side = hash01(this.road.seed + key, this.index, 1) > 0.5 ? 1 : -1;
     let lateral = side * (minLateral + hash01(this.road.seed + key, this.index, 2) * (maxLateral - minLateral));
     lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
+    lateral = this.road.adjustSceneryLateral(s, lateral);
     this.road.sample(s, this.sample); position.copy(this.sample.position).addScaledVector(this.sample.right, lateral);
     position.y = this.road.terrainHeight(position.x, position.z) - 0.025;
     const variantIndex = Math.floor(hash01(this.road.seed + key, this.index, 3) * batches.length) % batches.length;

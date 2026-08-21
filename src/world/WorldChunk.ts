@@ -54,7 +54,10 @@ function terrainGeometry(longSegments: number, crossSegments: number): BufferGeo
 const sharedGeometry = {
   dash: new BoxGeometry(0.16, 0.035, 3.2),
   rock: new IcosahedronGeometry(0.72, 0),
-  post: new BoxGeometry(0.12, 1.0, 0.12)
+  post: new BoxGeometry(0.12, 1.0, 0.12),
+  bridgeRail: new BoxGeometry(0.14, 0.14, 6.15),
+  bridgeBeam: new BoxGeometry(0.3, 0.38, 6.15),
+  bridgePier: new BoxGeometry(1, 1, 1)
 };
 
 export class WorldChunk {
@@ -73,6 +76,10 @@ export class WorldChunk {
   private readonly leftSkirt = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.farGrass);
   private readonly rightSkirt = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.farGrass);
   private readonly water = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, 2), materials.water);
+  private readonly bridgeDeck = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.bridgeConcrete);
+  private readonly bridgeRails = new InstancedMesh(sharedGeometry.bridgeRail, materials.bridgeRail, 24);
+  private readonly bridgeBeams = new InstancedMesh(sharedGeometry.bridgeBeam, materials.bridgeSteel, 36);
+  private readonly bridgePiers = new InstancedMesh(sharedGeometry.bridgePier, materials.bridgeConcrete, 2);
   private readonly dashes = new InstancedMesh(sharedGeometry.dash, materials.line, 12);
   private readonly leftEdge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.line);
   private readonly rightEdge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.line);
@@ -84,6 +91,7 @@ export class WorldChunk {
   private readonly vegetation: VegetationChunkRenderer;
   private vegetationScale = 1;
   private objectScale = 1;
+  private bridgeActive = false;
   index = Number.NaN;
 
   constructor(private readonly roadGenerator: RoadGenerator, factory: ProceduralVegetationFactory) {
@@ -93,12 +101,15 @@ export class WorldChunk {
     this.vegetation = new VegetationChunkRenderer(roadGenerator, this.roadsideFeature, factory);
     this.group.add(this.leftFarTerrain, this.rightFarTerrain, this.leftMidTerrain, this.rightMidTerrain,
       this.leftTerrain, this.rightTerrain, this.leftSkirt, this.rightSkirt, this.water,
+      this.bridgeDeck, this.bridgeRails, this.bridgeBeams, this.bridgePiers,
       this.leftVerge, this.rightVerge, this.leftShoulder, this.rightShoulder, this.road,
       this.dashes, this.leftEdge, this.rightEdge, this.vegetation.group, this.rocks, this.posts);
     this.group.add(this.roadsideFeature.group);
     [this.road, this.leftShoulder, this.rightShoulder, this.leftVerge, this.rightVerge, this.leftTerrain, this.rightTerrain].forEach((mesh) => {
       mesh.receiveShadow = true;
     });
+    this.bridgeDeck.receiveShadow = true;
+    this.bridgeRails.castShadow = this.bridgeBeams.castShadow = this.bridgePiers.castShadow = true;
   }
 
   setQuality(profile: GraphicsProfile): void {
@@ -156,6 +167,7 @@ export class WorldChunk {
     this.updateSkirt(this.leftSkirt.geometry, start, -CONFIG.world.farTerrainRadius);
     this.updateSkirt(this.rightSkirt.geometry, start, CONFIG.world.farTerrainRadius);
     this.updateWater(start);
+    this.updateBridge(start);
     this.updateMarkings(start);
     this.roadsideFeature.update(index, start);
     this.updateScenery(start);
@@ -165,7 +177,7 @@ export class WorldChunk {
     target.makeEmpty();
     for (const mesh of [this.leftFarTerrain, this.rightFarTerrain, this.leftMidTerrain, this.rightMidTerrain,
       this.leftTerrain, this.rightTerrain, this.leftSkirt, this.rightSkirt,
-      this.leftVerge, this.rightVerge, this.leftShoulder, this.rightShoulder, this.road]) {
+      this.leftVerge, this.rightVerge, this.leftShoulder, this.rightShoulder, this.road, this.bridgeDeck]) {
       if (mesh.geometry.boundingBox) target.union(mesh.geometry.boundingBox);
     }
     return target;
@@ -178,6 +190,7 @@ export class WorldChunk {
   getVegetationStats(): VegetationRenderStats { return this.vegetation.getStats(); }
 
   getRoadsideFeatureCount(): number { return this.roadsideFeature.getCount(); }
+  getBridgeSectionCount(): number { return this.bridgeActive ? 1 : 0; }
 
   getVegetationLogicalPositions(): number[] {
     const positions = this.vegetation.getLogicalPositions();
@@ -200,7 +213,7 @@ export class WorldChunk {
     for (const mesh of [this.road, this.leftShoulder, this.rightShoulder, this.leftVerge, this.rightVerge,
       this.leftTerrain, this.rightTerrain, this.leftMidTerrain, this.rightMidTerrain,
       this.leftFarTerrain, this.rightFarTerrain, this.leftSkirt, this.rightSkirt, this.water,
-      this.leftEdge, this.rightEdge]) mesh.geometry.dispose();
+      this.leftEdge, this.rightEdge, this.bridgeDeck]) mesh.geometry.dispose();
     this.roadsideFeature.dispose();
   }
 
@@ -266,11 +279,14 @@ export class WorldChunk {
       const fieldsHue = 0.205 - slope * 0.025 + variation * 0.025;
       const fieldsBlend = region.type === 'fields' ? region.blend : 0;
       const coastBlend = region.type === 'coast' ? region.blend : 0;
-      const specialHue = MathUtils.lerp(fieldsHue, 0.165 - slope * 0.04 + variation * 0.018, coastBlend);
-      color.setHSL(MathUtils.lerp(forestHue, specialHue, Math.max(fieldsBlend, coastBlend)),
+      const riverBlend = region.type === 'river_bridge' ? region.blend : 0;
+      const coastHue = MathUtils.lerp(fieldsHue, 0.165 - slope * 0.04 + variation * 0.018, coastBlend);
+      const specialHue = MathUtils.lerp(coastHue, 0.235 - slope * 0.035 + variation * 0.012, riverBlend);
+      color.setHSL(MathUtils.lerp(forestHue, specialHue, Math.max(fieldsBlend, coastBlend, riverBlend)),
         MathUtils.lerp(0.33 - slope * 0.08, 0.39 - slope * 0.05, fieldsBlend) * (1 - coastBlend * 0.22),
         MathUtils.lerp(0.23 + variation * 0.06, 0.31 + variation * 0.075, fieldsBlend)
-          + coastBlend * 0.015 + Math.max(-0.02, Math.min(0.02, height * 0.003)) - slope * 0.055);
+          + coastBlend * 0.015 - riverBlend * 0.025
+          + Math.max(-0.02, Math.min(0.02, height * 0.003)) - slope * 0.055);
       colors.setXYZ(i, color.r, color.g, color.b);
     }
     colors.needsUpdate = true;
@@ -295,7 +311,7 @@ export class WorldChunk {
 
   private updateWater(start: number): void {
     const region = this.roadGenerator.regions.sample(start + CONFIG.road.chunkLength * 0.5);
-    if (region.type !== 'coast' || region.blend <= 0.015) {
+    if ((region.type !== 'coast' && region.type !== 'river_bridge') || region.blend <= 0.015) {
       this.water.visible = false;
       return;
     }
@@ -306,7 +322,9 @@ export class WorldChunk {
       const s = start + longitudinal / CONFIG.road.chunkSegments * CONFIG.road.chunkLength;
       const sample = this.roadGenerator.sample(s, this.sampleA);
       for (let cross = 0; cross < row; cross++) {
-        const lateral = region.waterSide * MathUtils.lerp(inner, CONFIG.world.farTerrainRadius + 120, cross / (row - 1));
+        const lateral = region.type === 'coast'
+          ? region.waterSide * MathUtils.lerp(inner, CONFIG.world.farTerrainRadius + 120, cross / (row - 1))
+          : MathUtils.lerp(-235, 235, cross / (row - 1));
         positions.setXYZ(longitudinal * row + cross,
           sample.position.x + sample.right.x * lateral, this.roadGenerator.getWaterLevel(s),
           sample.position.z + sample.right.z * lateral);
@@ -318,6 +336,62 @@ export class WorldChunk {
     this.water.geometry.computeBoundingSphere();
     this.water.visible = true;
     this.water.renderOrder = -1;
+  }
+
+  private updateBridge(start: number): void {
+    const center = start + CONFIG.road.chunkLength * 0.5;
+    const region = this.roadGenerator.regions.sample(center);
+    this.bridgeActive = region.type === 'river_bridge' && start >= region.bridgeStart &&
+      start + CONFIG.road.chunkLength <= region.bridgeEnd + 0.01;
+    this.bridgeDeck.visible = this.bridgeActive;
+    if (!this.bridgeActive) {
+      this.bridgeRails.count = this.bridgeBeams.count = this.bridgePiers.count = 0;
+      this.bridgeRails.visible = this.bridgeBeams.visible = this.bridgePiers.visible = false;
+      return;
+    }
+    const deckHalfWidth = CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth;
+    this.updateRibbon(this.bridgeDeck.geometry, start, -deckHalfWidth, deckHalfWidth, -0.3);
+    for (let segment = 0; segment < 12; segment++) {
+      const s = start + 3 + segment * 6;
+      this.setBridgeBox(this.bridgeRails, segment * 2, s, -deckHalfWidth + 0.18, 0.78, tempScale.set(1, 1, 1));
+      this.setBridgeBox(this.bridgeRails, segment * 2 + 1, s, deckHalfWidth - 0.18, 0.78, tempScale.set(1, 1, 1));
+      for (let beam = 0; beam < 3; beam++) {
+        this.setBridgeBox(this.bridgeBeams, segment * 3 + beam, s, (beam - 1) * 4.2, -0.56, tempScale.set(1, 1, 1));
+      }
+    }
+    this.bridgeRails.count = 24;
+    this.bridgeBeams.count = 36;
+    const bridgeChunk = Math.round(region.bridgeStart / CONFIG.road.chunkLength);
+    const supportChunk = (this.index - bridgeChunk) % 2 === 1;
+    this.bridgePiers.count = supportChunk ? 2 : 0;
+    if (supportChunk) {
+      const sample = this.roadGenerator.sample(center, this.sampleA);
+      for (let pier = 0; pier < 2; pier++) {
+        const lateral = pier === 0 ? -3.45 : 3.45;
+        tempPosition.copy(sample.position).addScaledVector(sample.right, lateral);
+        const riverBed = this.roadGenerator.terrainHeight(tempPosition.x, tempPosition.z);
+        const height = Math.max(1, sample.position.y - 0.48 - riverBed);
+        tempPosition.y = riverBed + height * 0.5;
+        tempQuat.setFromAxisAngle(up, sample.heading);
+        tempMatrix.compose(tempPosition, tempQuat, tempScale.set(1.15, height, 1.15));
+        this.bridgePiers.setMatrixAt(pier, tempMatrix);
+      }
+    }
+    for (const mesh of [this.bridgeRails, this.bridgeBeams, this.bridgePiers]) {
+      mesh.visible = mesh.count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.count > 0) { mesh.computeBoundingBox(); mesh.computeBoundingSphere(); }
+    }
+  }
+
+  private setBridgeBox(mesh: InstancedMesh, index: number, s: number, lateral: number,
+    heightOffset: number, instanceScale: Vector3): void {
+    const sample = this.roadGenerator.sample(s, this.sampleB);
+    tempPosition.copy(sample.position).addScaledVector(sample.right, lateral);
+    tempPosition.y += heightOffset;
+    tempQuat.setFromAxisAngle(up, sample.heading);
+    tempMatrix.compose(tempPosition, tempQuat, instanceScale);
+    mesh.setMatrixAt(index, tempMatrix);
   }
 
   private setRoadInstance(mesh: InstancedMesh, i: number, s: number, lateral: number, scale: Vector3): void {
@@ -342,14 +416,16 @@ export class WorldChunk {
     const region = this.roadGenerator.regions.sample(start + CONFIG.road.chunkLength * 0.5);
     const fieldsBlend = region.type === 'fields' ? region.blend : 0;
     const coastBlend = region.type === 'coast' ? region.blend : 0;
+    const riverBlend = region.type === 'river_bridge' ? region.blend : 0;
     const rockCount = Math.max(0, Math.round(CONFIG.world.rockDensity * this.objectScale *
-      (1 - fieldsBlend * 0.65) * (1 + coastBlend * 0.8)));
+      (1 - fieldsBlend * 0.65) * (1 + coastBlend * 0.8) * (1 - riverBlend * 0.45)));
     this.rocks.count = rockCount;
     for (let i = 0; i < rockCount; i++) {
       const s = start + hash01(this.roadGenerator.seed + 4, this.index, i * 3) * CONFIG.road.chunkLength;
       const side = hash01(this.roadGenerator.seed + 4, this.index, i * 3 + 1) > 0.5 ? 1 : -1;
       let lateral = side * (9 + hash01(this.roadGenerator.seed + 4, this.index, i * 3 + 2) * 72);
       lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
+      lateral = this.roadGenerator.adjustSceneryLateral(s, lateral);
       const sample = this.roadGenerator.sample(s, this.sampleA);
       tempPosition.copy(sample.position).addScaledVector(sample.right, lateral);
       tempPosition.y = this.roadGenerator.terrainHeight(tempPosition.x, tempPosition.z) + 0.35;
@@ -360,10 +436,13 @@ export class WorldChunk {
       color.setHSL(0.27, 0.04, 0.34 + hash01(this.roadGenerator.seed + 10, this.index, i) * 0.1);
       this.rocks.setColorAt(i, color);
     }
-    for (let i = 0; i < 9; i++) {
-      const s = start + 4 + i * 8;
-      this.setRoadInstance(this.posts, i * 2, s, -CONFIG.road.width / 2 - 1.15, tempScale.set(1, 1, 1));
-      this.setRoadInstance(this.posts, i * 2 + 1, s, CONFIG.road.width / 2 + 1.15, tempScale.set(1, 1, 1));
+    this.posts.count = this.bridgeActive ? 0 : 18;
+    if (!this.bridgeActive) {
+      for (let i = 0; i < 9; i++) {
+        const s = start + 4 + i * 8;
+        this.setRoadInstance(this.posts, i * 2, s, -CONFIG.road.width / 2 - 1.15, tempScale.set(1, 1, 1));
+        this.setRoadInstance(this.posts, i * 2 + 1, s, CONFIG.road.width / 2 + 1.15, tempScale.set(1, 1, 1));
+      }
     }
     for (const mesh of [this.rocks, this.posts]) {
       mesh.instanceMatrix.needsUpdate = true;

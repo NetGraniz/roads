@@ -149,6 +149,16 @@ export class RoadGenerator {
       return target;
     }
     const s = Math.max(0, this.originOffsetZ - renderZ);
+    const region = this.regions.sample(s, this.regionSample);
+    if (region.type === 'river_bridge' && s >= region.bridgeStart && s <= region.bridgeEnd) {
+      const road = this.sample(s, this.featureSample);
+      const lateral = (x - road.position.x) * road.right.x + (renderZ - road.position.z) * road.right.z;
+      if (Math.abs(lateral) <= CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth) {
+        target.height = road.position.y + 0.02;
+        target.paved = true;
+        return target;
+      }
+    }
     const centerChunk = Math.floor(s / CONFIG.road.chunkLength);
     for (let chunk = Math.max(3, centerChunk - 1); chunk <= centerChunk + 1; chunk++) {
       if (!this.getRoadsideFeaturePlacement(chunk, this.featurePlacement)) continue;
@@ -164,6 +174,18 @@ export class RoadGenerator {
   getWaterLevel(roadDistance: number): number {
     const region = this.regions.sample(roadDistance, this.regionSample);
     return region.type === 'coast' ? -5.8 : -6.5;
+  }
+
+  adjustSceneryLateral(roadDistance: number, lateral: number): number {
+    const region = this.regions.sample(roadDistance, this.regionSample);
+    if (region.type === 'coast' && region.blend > 0.15 && Math.sign(lateral) === region.waterSide) {
+      return -region.waterSide * Math.max(10, Math.abs(lateral));
+    }
+    if (region.type === 'river_bridge' && this.bridgeValleyInfluence(roadDistance, region) > 0.15) {
+      const side = lateral < 0 ? -1 : 1;
+      return side * Math.max(Math.abs(lateral), 175 + region.blend * 25);
+    }
+    return lateral;
   }
 
   getMaximumRoadGroundGap(maxDistance = 10_000): number {
@@ -204,6 +226,39 @@ export class RoadGenerator {
     return found >= 4;
   }
 
+  runBridgeSurfaceProbe(): boolean {
+    const bridge = this.regions.nextSpecial(0, 'river_bridge');
+    const surface: GroundSurface = { height: 0, paved: false };
+    const sample = this.createSample();
+    for (let s = bridge.bridgeStart + 2; s < bridge.bridgeEnd; s += 83) {
+      this.sample(s, sample);
+      this.getDrivingSurface(sample.position.x, sample.position.z, surface);
+      if (!surface.paved || Math.abs(surface.height - (sample.position.y + 0.02)) > 0.02) return false;
+      if (sample.position.y - this.terrainHeight(sample.position.x, sample.position.z) < 5) return false;
+    }
+    return Math.abs((bridge.bridgeEnd - bridge.bridgeStart) - 1008) < 0.01;
+  }
+
+  runRegionContinuityProbe(maxDistance = 1_000_000): boolean {
+    const sampleA = this.createSample();
+    const sampleB = this.createSample();
+    const schedule = this.regions.getSchedule(maxDistance);
+    for (const region of schedule) {
+      const checkpoints = [region.startDistance, region.startDistance + region.transitionDistance,
+        region.endDistance - region.transitionDistance, region.endDistance];
+      if (region.type === 'river_bridge') checkpoints.push(region.bridgeStart, region.bridgeEnd);
+      for (const checkpoint of checkpoints) {
+        for (let offset = -12; offset < 12; offset += 2) {
+          this.sample(Math.max(0, checkpoint + offset), sampleA);
+          this.sample(Math.max(0, checkpoint + offset + 2), sampleB);
+          if (sampleA.position.distanceTo(sampleB.position) > 2.2 || sampleA.tangent.dot(sampleB.tangent) < 0.992 ||
+            Math.abs(sampleA.curvature) > 0.0045) return false;
+        }
+      }
+    }
+    return true;
+  }
+
   shiftOrigin(deltaZ: number): void { this.originOffsetZ += deltaZ; }
   getOriginOffsetZ(): number { return this.originOffsetZ; }
 
@@ -231,6 +286,14 @@ export class RoadGenerator {
       const seaFloor = this.getWaterLevel(s) - 4.5 - 1.2 * Math.sin(x * 0.018 + logicalZ * 0.006);
       const coastTerrain = coastLand + (seaFloor - coastLand) * shore;
       terrain += (coastTerrain - terrain) * region.blend;
+    }
+    if (region.type === 'river_bridge') {
+      const valleyInfluence = this.bridgeValleyInfluence(s, region) * region.blend;
+      const lateral = Math.abs(x - roadX);
+      const bank = this.smoothstep((lateral - 145) / 180);
+      const valleyFloor = this.getWaterLevel(s) - 3.8 + Math.sin(x * 0.024 + logicalZ * 0.005) * 0.7;
+      const valleyTerrain = valleyFloor + (base + forestHills * blend - valleyFloor) * bank;
+      terrain += (valleyTerrain - terrain) * valleyInfluence;
     }
     return terrain;
   }
@@ -306,6 +369,12 @@ export class RoadGenerator {
       const coast = forest + 20 * Math.sin(s * 0.00225 + this.phases[1]) + 6 * Math.sin(s * 0.0044 + this.phases[2]);
       return forest + (coast - forest) * region.blend;
     }
+    if (region.type === 'river_bridge') {
+      const center = (region.bridgeStart + region.bridgeEnd) * 0.5;
+      const slope = Math.max(-0.018, Math.min(0.018, this.forestDx(center) * 0.12));
+      const bridgeLine = this.forestX(center) + slope * (s - center);
+      return forest + (bridgeLine - forest) * region.blend;
+    }
     return forest;
   }
   private dx(s: number): number { return (this.x(s + 0.5) - this.x(Math.max(0, s - 0.5))) / (s > 0.5 ? 1 : 0.5); }
@@ -321,6 +390,10 @@ export class RoadGenerator {
       const coast = 2.8 + 2.6 * Math.sin(s * 0.00155 + this.phases[3]) + 0.85 * Math.sin(s * 0.0038 + this.phases[4]);
       return forest + (coast - forest) * region.blend;
     }
+    if (region.type === 'river_bridge') {
+      const bridgeHeight = 6.6 + 0.18 * Math.sin(s * 0.0012 + this.phases[4]);
+      return forest + (bridgeHeight - forest) * region.blend;
+    }
     return forest;
   }
   private heightSlope(s: number): number { return (this.height(s + 0.5) - this.height(Math.max(0, s - 0.5))) / (s > 0.5 ? 1 : 0.5); }
@@ -328,7 +401,17 @@ export class RoadGenerator {
     return 18 * Math.sin(s * 0.0038 + this.phases[0]) + 8 * Math.sin(s * 0.009 + this.phases[1])
       + 3 * Math.sin(s * 0.017 + this.phases[2]);
   }
+  private forestDx(s: number): number {
+    return 18 * 0.0038 * Math.cos(s * 0.0038 + this.phases[0])
+      + 8 * 0.009 * Math.cos(s * 0.009 + this.phases[1])
+      + 3 * 0.017 * Math.cos(s * 0.017 + this.phases[2]);
+  }
   private forestHeight(s: number): number {
     return 1.8 * Math.sin(s * 0.005 + this.phases[3]) + 0.8 * Math.sin(s * 0.014 + this.phases[4]);
+  }
+  private bridgeValleyInfluence(s: number, region: WorldRegionSample): number {
+    if (region.bridgeStart < 0) return 0;
+    return this.smoothstep((s - (region.bridgeStart - 520)) / 520)
+      * this.smoothstep(((region.bridgeEnd + 520) - s) / 520);
   }
 }
