@@ -63,6 +63,8 @@ export class Game {
   private physicsStepsSinceDiagnostics = 0;
   private physicsFps = 60;
   private chunkGenerationMs = 0;
+  private maxFrameTimeMs = 0;
+  private lastMaxFrameTimeMs = 0;
   private readonly lastBass: BassAnalysis = { energy: 0, rollingAverage: 0, threshold: .055, hit: false, hitStrength: 0, playing: false, reset: false };
 
   constructor(root: HTMLElement) {
@@ -224,6 +226,7 @@ export class Game {
     const rawDelta = Math.max(0, (time - this.lastTime) / 1000);
     const frameDelta = Math.min(CONFIG.physics.maxFrameDelta, rawDelta);
     this.lastTime = time;
+    this.maxFrameTimeMs = Math.max(this.maxFrameTimeMs, rawDelta * 1000);
     this.smoothedFps += ((rawDelta > 0 ? 1 / rawDelta : 60) - this.smoothedFps) * 0.08;
 
     if (this.started) {
@@ -234,6 +237,10 @@ export class Game {
       }
     }
     this.vehicle.updateRender(this.started ? this.accumulator / CONFIG.physics.fixedDt : 1);
+    const worldStart = performance.now();
+    this.world.update(this.vehicle.roadDistance);
+    const worldElapsed = performance.now() - worldStart;
+    if (worldElapsed > .05) this.chunkGenerationMs = worldElapsed;
     const bass = this.music.updateBass(frameDelta);
     Object.assign(this.lastBass, bass);
     this.cameraController.update(frameDelta, this.vehicle, bass);
@@ -285,10 +292,6 @@ export class Game {
       this.odometer.sync(this.vehicle.position);
       this.cameraController.shiftOrigin(deltaZ);
     }
-    const worldStart = performance.now();
-    this.world.update(this.vehicle.roadDistance);
-    const worldElapsed = performance.now() - worldStart;
-    if (worldElapsed > .05) this.chunkGenerationMs = worldElapsed;
   }
 
   private updateDiagnostics(dt: number): void {
@@ -299,6 +302,8 @@ export class Game {
     this.physicsFps = this.physicsStepsSinceDiagnostics / Math.max(.001, diagnosticsWindow);
     this.physicsStepsSinceDiagnostics = 0;
     const stats = this.world.getDebugStats();
+    this.lastMaxFrameTimeMs = this.maxFrameTimeMs;
+    this.maxFrameTimeMs = 0;
     const cameraState = this.cameraController.getDebugState();
     const shadowState = this.atmosphere.getDebugState();
     if (!this.world.hasChunk(this.vehicle.currentChunkIndex)) this.worldInvariantFailures++;
@@ -336,6 +341,7 @@ export class Game {
     this.renderer.domElement.dataset.renderTriangles = this.renderer.info.render.triangles.toString();
     this.renderer.domElement.dataset.fps = this.smoothedFps.toFixed(1);
     this.renderer.domElement.dataset.frameTime = (1000 / Math.max(1, this.smoothedFps)).toFixed(2);
+    this.renderer.domElement.dataset.maxFrameTime = this.lastMaxFrameTimeMs.toFixed(2);
     this.renderer.domElement.dataset.physicsFps = this.physicsFps.toFixed(1);
     this.renderer.domElement.dataset.chunkGenerationMs = this.chunkGenerationMs.toFixed(2);
     this.renderer.domElement.dataset.geometries = this.renderer.info.memory.geometries.toString();
@@ -370,7 +376,7 @@ export class Game {
       return;
     }
     this.ui.updateDebug([
-      `RENDER ${this.smoothedFps.toFixed(0)} FPS  PHYSICS ${this.physicsFps.toFixed(0)} FPS  FRAME ${(1000/Math.max(1,this.smoothedFps)).toFixed(1)} ms`,
+      `RENDER ${this.smoothedFps.toFixed(0)} FPS  PHYSICS ${this.physicsFps.toFixed(0)} FPS  FRAME ${(1000/Math.max(1,this.smoothedFps)).toFixed(1)} ms  MAX ${this.lastMaxFrameTimeMs.toFixed(1)} ms`,
       `CHUNK GENERATION ${this.chunkGenerationMs.toFixed(2)} ms  SPEED ${mpsToKmh(this.vehicle.speed).toFixed(1)} km/h`,
       `POS ${this.vehicle.position.x.toFixed(1)}, ${this.vehicle.position.y.toFixed(1)}, ${this.vehicle.position.z.toFixed(1)}`,
       `ROAD ${this.vehicle.roadDistance.toFixed(1)}  CHUNK ${this.vehicle.currentChunkIndex}`,

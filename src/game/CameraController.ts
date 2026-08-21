@@ -257,14 +257,17 @@ export class CameraController {
       const strength = this.settings.bassEffectStrength / 100;
       this.bassPulseStrength = Math.max(this.bassPulseStrength, MathUtils.clamp(bass.hitStrength * strength, 0, 1));
     }
-    const attackTarget = this.bassPulseStrength * 0.72;
+    const attackTarget = this.bassPulseStrength * 0.85;
     if (attackTarget > this.bassCameraOffset) {
-      this.bassCameraOffset = MathUtils.lerp(this.bassCameraOffset, attackTarget, 1 - Math.exp(-28 * dt));
+      this.bassCameraOffset = MathUtils.lerp(this.bassCameraOffset, attackTarget, 1 - Math.exp(-34 * dt));
     } else {
-      this.bassCameraOffset *= Math.exp(-6 * dt);
-      this.bassPulseStrength *= Math.exp(-5 * dt);
+      this.bassCameraOffset *= Math.exp(-4.2 * dt);
     }
-    if (!this.settings?.bassReactiveCamera || !bass?.playing) this.bassPulseStrength *= Math.exp(-9 * dt);
+    // The impulse must always decay. Previously it only decayed after the
+    // camera caught the target, leaving both values locked at a constant
+    // radius after the first strong hit.
+    this.bassPulseStrength *= Math.exp(-(this.settings?.bassReactiveCamera && bass?.playing ? 3.8 : 10) * dt);
+    if (!this.settings?.bassReactiveCamera || !bass?.playing) this.bassCameraOffset *= Math.exp(-9 * dt);
   }
 
   private getSpeedEffect(vehicle: Vehicle): number {

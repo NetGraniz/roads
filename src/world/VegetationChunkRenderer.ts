@@ -39,6 +39,7 @@ export class VegetationChunkRenderer {
   private bushScale = 1;
   private grassScale = 1;
   private vegetationLodChunks = 7;
+  private shadowLodChunks = 70 / CONFIG.road.chunkLength + 0.5;
   private shadows = true;
   private quality: GraphicsProfile['quality'] = 'high';
   private index = 0;
@@ -75,27 +76,29 @@ export class VegetationChunkRenderer {
     this.grassScale = Math.min(3, master * settings.grassDensity / 100);
     this.shadows = settings.shadows && settings.vegetationShadows;
     this.vegetationLodChunks = Math.max(1, Math.ceil(settings.vegetationDistance / CONFIG.road.chunkLength));
+    this.shadowLodChunks = settings.shadowDistance / CONFIG.road.chunkLength + 0.5;
   }
 
   setLod(distanceInChunks: number): void {
     const stagger = hash01(this.road.seed + 501, this.index, 0);
     const maxChunks = this.vegetationLodChunks;
-    const nearBase = Math.floor(maxChunks * 0.22);
-    const midBase = Math.max(nearBase, Math.floor(maxChunks * 0.55));
-    const nearLimit = Math.min(maxChunks, nearBase + (stagger > 0.82 ? 1 : 0));
-    const midLimit = Math.min(maxChunks, midBase + (stagger > 0.5 ? 1 : 0));
+    const nearBase = Math.max(0.7, maxChunks * 0.24);
+    const midBase = Math.max(nearBase, maxChunks * 0.58);
+    const nearLimit = Math.min(maxChunks, nearBase + (stagger - 0.5) * 0.34);
+    const midLimit = Math.min(maxChunks, midBase + (stagger - 0.5) * 0.46);
     const withinDistance = distanceInChunks <= maxChunks;
     this.lod = !withinDistance ? 'hidden' : distanceInChunks <= nearLimit ? 'near' : distanceInChunks <= midLimit ? 'mid' : 'far';
     for (let variantIndex = 0; variantIndex < this.trees.length; variantIndex++) {
       const batch = this.trees[variantIndex];
       const variantShift = hash01(this.road.seed + 907, this.index, variantIndex);
-      const localNear = Math.min(maxChunks, nearLimit + (variantShift > 0.84 ? 1 : 0));
-      const localMid = Math.min(maxChunks, midLimit + (variantShift > 0.58 ? 1 : 0));
+      const localNear = Math.min(maxChunks, nearLimit + (variantShift - 0.5) * 0.22);
+      const localMid = Math.min(maxChunks, midLimit + (variantShift - 0.5) * 0.3);
       batch.near.visible = withinDistance && distanceInChunks <= localNear;
       batch.mid.visible = withinDistance && distanceInChunks > localNear && distanceInChunks <= localMid;
       batch.far.visible = withinDistance && distanceInChunks > localMid;
-      batch.near.castShadow = this.shadows && distanceInChunks <= 1;
-      batch.mid.castShadow = this.shadows && this.quality === 'high' && distanceInChunks === 2 && variantIndex % 2 === 0;
+      const castShadow = this.shadows && withinDistance && distanceInChunks <= this.shadowLodChunks;
+      batch.near.castShadow = castShadow;
+      batch.mid.castShadow = castShadow && (this.quality === 'high' || variantIndex % 2 === 0);
       batch.far.castShadow = false;
     }
     const showGroundNear = withinDistance && distanceInChunks <= (this.quality === 'high' ? 1 : 0);
@@ -214,13 +217,28 @@ export class VegetationChunkRenderer {
   private record(value: Vector3): void { this.logicalCount++;
     if (this.logicalPositions.length < 24) this.logicalPositions.push(value.x, value.z - this.road.getOriginOffsetZ()); }
   private flush(): void {
-    for (const batch of this.trees) for (const mesh of [batch.near, batch.mid, batch.far]) this.flushMesh(mesh, batch.count);
-    for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead])
-      for (const mesh of [batch.near, batch.mid]) this.flushMesh(mesh, batch.count);
+    for (const batch of this.trees) {
+      this.flushMesh(batch.near, batch.count);
+      this.flushMesh(batch.mid, batch.count, batch.near);
+      this.flushMesh(batch.far, batch.count, batch.near);
+    }
+    for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead]) {
+      this.flushMesh(batch.near, batch.count);
+      this.flushMesh(batch.mid, batch.count, batch.near);
+    }
   }
-  private flushMesh(mesh: InstancedMesh, count: number): void {
+  private flushMesh(mesh: InstancedMesh, count: number, boundsSource?: InstancedMesh): void {
     mesh.count = count; mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    if (count > 0) { mesh.computeBoundingBox(); mesh.computeBoundingSphere(); }
+    if (count <= 0) return;
+    if (boundsSource?.boundingBox && boundsSource.boundingSphere) {
+      if (mesh.boundingBox) mesh.boundingBox.copy(boundsSource.boundingBox);
+      else mesh.boundingBox = boundsSource.boundingBox.clone();
+      if (mesh.boundingSphere) mesh.boundingSphere.copy(boundsSource.boundingSphere);
+      else mesh.boundingSphere = boundsSource.boundingSphere.clone();
+    } else {
+      mesh.computeBoundingBox();
+      mesh.computeBoundingSphere();
+    }
   }
 }
