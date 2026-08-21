@@ -1,4 +1,4 @@
-import { Box3, Box3Helper, Group } from 'three';
+import { Box3, Box3Helper, Group, Vector3 } from 'three';
 import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { RoadGenerator } from './RoadGenerator';
 import { StartArea } from './StartArea';
@@ -50,6 +50,7 @@ export class InfiniteWorld {
   private prefetchUsesIdleCallback = false;
   private prefetchToken = 0;
   private lastChunkBuildMs = 0;
+  private lodCursor = 0;
 
   constructor() {
     this.group.add(this.startArea.group, this.debugGroup);
@@ -94,6 +95,23 @@ export class InfiniteWorld {
 
   getLastChunkBuildMs(): number { return this.lastChunkBuildMs; }
 
+  /** Update exact camera-distance vegetation LOD without touching streaming. */
+  updateCameraLods(cameraPosition: Vector3, force = false): void {
+    if (force) {
+      for (const chunk of this.activeChunks.values()) chunk.updateVegetationLod(cameraPosition, true);
+      this.lodCursor = 0;
+      return;
+    }
+    if (this.activeChunks.size === 0) return;
+    const target = this.lodCursor++ % this.activeChunks.size;
+    let cursor = 0;
+    for (const chunk of this.activeChunks.values()) {
+      if (cursor++ !== target) continue;
+      chunk.updateVegetationLod(cameraPosition);
+      break;
+    }
+  }
+
   setQuality(profile: GraphicsProfile): void {
     this.discardPrefetch();
     this.profile = profile;
@@ -105,7 +123,8 @@ export class InfiniteWorld {
   setManualSettings(settings: GraphicsSettings): void {
     this.discardPrefetch();
     this.manualSettings = settings;
-    this.chunksAhead = Math.max(CONFIG.world.chunksAhead, Math.ceil(settings.drawDistance / CONFIG.road.chunkLength) + 2);
+    const streamDistance = Math.max(settings.drawDistance, settings.treeFarDistance);
+    this.chunksAhead = Math.max(CONFIG.world.chunksAhead, Math.ceil(streamDistance / CONFIG.road.chunkLength) + 2);
     this.chunksBehind = Math.max(CONFIG.world.chunksBehind, Math.ceil(settings.drawDistance * 0.32 / CONFIG.road.chunkLength));
     for (const chunk of this.activeChunks.values()) chunk.setManualSettings(settings);
     for (const chunk of this.pool) chunk.setManualSettings(settings);

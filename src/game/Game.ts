@@ -110,6 +110,7 @@ export class Game {
     this.applyGraphics(this.settings, true);
     this.world.update(this.vehicle.roadDistance, true);
     this.cameraController.snapTo(this.vehicle);
+    this.world.updateCameraLods(this.camera.position, true);
     const diagnostics = this.world.getDebugStats();
     this.renderer.domElement.dataset.chunks = diagnostics.chunks.toString();
     this.renderer.domElement.dataset.sceneObjects = diagnostics.sceneObjects.toString();
@@ -219,6 +220,7 @@ export class Game {
     this.odometer.sync(this.vehicle.position);
     this.world.update(this.vehicle.roadDistance, true);
     this.cameraController.snapTo(this.vehicle);
+    this.world.updateCameraLods(this.camera.position, true);
     this.accumulator = 0;
   }
 
@@ -245,6 +247,9 @@ export class Game {
     const bass = this.music.updateBass(frameDelta);
     Object.assign(this.lastBass, bass);
     this.cameraController.update(frameDelta, this.vehicle, bass);
+    // One chunk per frame keeps LOD work bounded while every individual
+    // vegetation instance is classified by real camera distance.
+    this.world.updateCameraLods(this.camera.position);
     this.atmosphere.update(this.vehicle.renderPosition, frameDelta);
     this.renderer.toneMappingExposure = this.atmosphere.exposure;
     this.vehicle.updateLighting(this.atmosphere.getNightFactor(), this.settings);

@@ -6,11 +6,16 @@ import type { RoadsideFeature } from './RoadsideFeature';
 import type { GroundLodVariant, ProceduralVegetationFactory, TreeLodVariant, VegetationGeometry } from './ProceduralVegetationFactory';
 import type { GraphicsSettings } from '../config/GraphicsSettings';
 
-interface TreeBatch {
-  variant: TreeLodVariant; near: InstancedMesh; mid: InstancedMesh; far: InstancedMesh; count: number;
+interface InstanceSource {
+  matrices: Float32Array; colors: Float32Array; positions: Float32Array; lodStates: Uint8Array;
 }
-interface GroundBatch {
-  variant: GroundLodVariant; near: InstancedMesh; mid: InstancedMesh; count: number;
+interface TreeBatch extends InstanceSource {
+  variant: TreeLodVariant; near: InstancedMesh; mid: InstancedMesh; far: InstancedMesh;
+  count: number; nearCount: number; midCount: number; farCount: number;
+}
+interface GroundBatch extends InstanceSource {
+  variant: GroundLodVariant; near: InstancedMesh; mid: InstancedMesh;
+  count: number; nearCount: number; midCount: number;
 }
 export interface VegetationRenderStats {
   total: number; treesNear: number; treesMid: number; treesFar: number;
@@ -38,22 +43,24 @@ export class VegetationChunkRenderer {
   private treeScale = 1;
   private bushScale = 1;
   private grassScale = 1;
-  private vegetationLodChunks = 7;
-  private shadowLodChunks = 70 / CONFIG.road.chunkLength + 0.5;
+  private vegetationDistance = 500;
+  private treeNearDistance = 95;
+  private treeMidDistance = 260;
+  private bushDistance = 200;
+  private grassDistance = 65;
+  private shadowDistance = 70;
   private shadows = true;
   private quality: GraphicsProfile['quality'] = 'high';
   private index = 0;
   private logicalCount = 0;
-  private lod: 'near' | 'mid' | 'far' | 'hidden' = 'near';
+  private lodDirty = true;
 
   constructor(private readonly road: RoadGenerator, private readonly roadsideFeature: RoadsideFeature,
     factory: ProceduralVegetationFactory) {
     this.sample = road.sample(0);
     const catalog = factory.catalog;
     const treeCapacity = (CONFIG.world.treeDensity + CONFIG.world.forestWallDensity) * 3;
-    this.trees = catalog.trees.map((variant) => ({ variant,
-      near: this.createMesh(variant.near, treeCapacity), mid: this.createMesh(variant.mid, treeCapacity),
-      far: this.createMesh(variant.far, treeCapacity), count: 0 }));
+    this.trees = catalog.trees.map((variant) => this.createTreeBatch(variant, treeCapacity));
     this.shrubs = catalog.shrubs.map((variant) => this.createGroundBatch(variant, CONFIG.world.bushDensity * 3));
     this.ferns = catalog.ferns.map((variant) => this.createGroundBatch(variant, CONFIG.world.fernDensity * 3));
     this.grass = catalog.grass.map((variant) => this.createGroundBatch(variant, CONFIG.world.grassDensity * 3));
@@ -75,43 +82,60 @@ export class VegetationChunkRenderer {
     this.bushScale = Math.min(3, master * settings.bushDensity / 100);
     this.grassScale = Math.min(3, master * settings.grassDensity / 100);
     this.shadows = settings.shadows && settings.vegetationShadows;
-    this.vegetationLodChunks = Math.max(1, Math.ceil(settings.vegetationDistance / CONFIG.road.chunkLength));
-    this.shadowLodChunks = settings.shadowDistance / CONFIG.road.chunkLength + 0.5;
+    this.vegetationDistance = settings.treeFarDistance;
+    this.treeNearDistance = Math.min(settings.treeNearDistance, settings.treeMidDistance - 20);
+    this.treeMidDistance = Math.min(settings.treeMidDistance, settings.treeFarDistance - 30);
+    this.bushDistance = settings.bushDistance;
+    this.grassDistance = settings.grassDistance;
+    this.shadowDistance = settings.shadowDistance;
+    this.lodDirty = true;
   }
 
-  setLod(distanceInChunks: number): void {
-    const stagger = hash01(this.road.seed + 501, this.index, 0);
-    const maxChunks = this.vegetationLodChunks;
-    const nearBase = Math.max(0.7, maxChunks * 0.24);
-    const midBase = Math.max(nearBase, maxChunks * 0.58);
-    const nearLimit = Math.min(maxChunks, nearBase + (stagger - 0.5) * 0.34);
-    const midLimit = Math.min(maxChunks, midBase + (stagger - 0.5) * 0.46);
-    const withinDistance = distanceInChunks <= maxChunks;
-    this.lod = !withinDistance ? 'hidden' : distanceInChunks <= nearLimit ? 'near' : distanceInChunks <= midLimit ? 'mid' : 'far';
+  updateCameraLod(cameraPosition: Vector3, force = false): void {
+    const classifyDirectly = force || this.lodDirty;
+    const nearDistance = this.treeNearDistance;
+    const midDistance = Math.max(nearDistance + 20, this.treeMidDistance);
     for (let variantIndex = 0; variantIndex < this.trees.length; variantIndex++) {
       const batch = this.trees[variantIndex];
-      const variantShift = hash01(this.road.seed + 907, this.index, variantIndex);
-      const localNear = Math.min(maxChunks, nearLimit + (variantShift - 0.5) * 0.22);
-      const localMid = Math.min(maxChunks, midLimit + (variantShift - 0.5) * 0.3);
-      batch.near.visible = withinDistance && distanceInChunks <= localNear;
-      batch.mid.visible = withinDistance && distanceInChunks > localNear && distanceInChunks <= localMid;
-      batch.far.visible = withinDistance && distanceInChunks > localMid;
-      const castShadow = this.shadows && withinDistance && distanceInChunks <= this.shadowLodChunks;
-      batch.near.castShadow = castShadow;
-      batch.mid.castShadow = castShadow && (this.quality === 'high' || variantIndex % 2 === 0);
+      let changed = classifyDirectly;
+      for (let sourceIndex = 0; sourceIndex < batch.count; sourceIndex++) {
+        const offset = (hash01(this.road.seed + 907, this.index, variantIndex * 211 + sourceIndex) - .5) * 16;
+        const distance = this.horizontalDistance(batch.positions, sourceIndex, cameraPosition);
+        const lod = this.treeLod(distance, nearDistance + offset, midDistance + offset,
+          this.vegetationDistance + offset, batch.lodStates[sourceIndex], classifyDirectly);
+        if (lod !== batch.lodStates[sourceIndex]) changed = true;
+        batch.lodStates[sourceIndex] = lod;
+      }
+      if (changed) {
+        batch.nearCount = batch.midCount = batch.farCount = 0;
+        for (let sourceIndex = 0; sourceIndex < batch.count; sourceIndex++) {
+          const lod = batch.lodStates[sourceIndex];
+          if (lod === 0) this.copyInstance(batch, sourceIndex, batch.near, batch.nearCount++);
+          else if (lod === 1) this.copyInstance(batch, sourceIndex, batch.mid, batch.midCount++);
+          else if (lod === 2) this.copyInstance(batch, sourceIndex, batch.far, batch.farCount++);
+        }
+        this.commitMesh(batch.near, batch.nearCount);
+        this.commitMesh(batch.mid, batch.midCount);
+        this.commitMesh(batch.far, batch.farCount);
+      }
+      batch.near.castShadow = this.shadows && this.shadowDistance > 0;
+      batch.mid.castShadow = this.shadows && this.shadowDistance > nearDistance &&
+        (this.quality === 'high' || variantIndex % 2 === 0);
       batch.far.castShadow = false;
     }
-    const showGroundNear = withinDistance && distanceInChunks <= (this.quality === 'high' ? 1 : 0);
-    const showGroundMid = withinDistance && distanceInChunks > 0 && distanceInChunks <= (this.quality === 'high' ? 2 : 1);
-    this.setGroundVisibility(this.shrubs, showGroundNear, showGroundMid, this.shadows && distanceInChunks === 0);
-    this.setGroundVisibility(this.ferns, showGroundNear, showGroundMid, false);
-    this.setGroundVisibility(this.grass, distanceInChunks === 0, this.quality === 'high' && distanceInChunks === 1, false);
-    this.setGroundVisibility(this.dead, showGroundNear, showGroundMid, this.shadows && distanceInChunks === 0);
+    const shrubFar = Math.min(this.vegetationDistance, this.bushDistance);
+    const fernFar = Math.min(this.vegetationDistance, Math.max(90, this.vegetationDistance * .28));
+    const grassFar = Math.min(this.vegetationDistance, this.grassDistance);
+    this.updateGroundLod(this.shrubs, cameraPosition, Math.min(85, shrubFar * .52), shrubFar, classifyDirectly, true);
+    this.updateGroundLod(this.ferns, cameraPosition, Math.min(62, fernFar * .55), fernFar, classifyDirectly, false);
+    this.updateGroundLod(this.grass, cameraPosition, Math.min(38, grassFar * .58), grassFar, classifyDirectly, false);
+    this.updateGroundLod(this.dead, cameraPosition, Math.min(80, shrubFar * .5), shrubFar, classifyDirectly, true);
+    this.lodDirty = false;
   }
 
   update(index: number, start: number): void {
-    this.index = index; this.logicalPositions.length = 0; this.logicalCount = 0;
-    for (const batch of this.trees) batch.count = 0;
+    this.index = index; this.logicalPositions.length = 0; this.logicalCount = 0; this.lodDirty = true;
+    for (const batch of this.trees) { batch.count = 0; batch.lodStates.fill(3); }
     for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead]) batch.count = 0;
     const edgeTrees = Math.max(0, Math.round(CONFIG.world.treeDensity * this.treeScale));
     const forestTrees = Math.max(0, Math.round(CONFIG.world.forestWallDensity * this.treeScale));
@@ -130,10 +154,12 @@ export class VegetationChunkRenderer {
 
   getInstanceCount(): number { return this.logicalCount; }
   getStats(): VegetationRenderStats {
-    const treeCount = this.trees.reduce((sum, batch) => sum + batch.count, 0);
+    const treeNear = this.trees.reduce((sum, batch) => sum + batch.nearCount, 0);
+    const treeMid = this.trees.reduce((sum, batch) => sum + batch.midCount, 0);
+    const treeFar = this.trees.reduce((sum, batch) => sum + batch.farCount, 0);
     const count = (batches: readonly GroundBatch[]): number => batches.reduce((sum, batch) => sum + batch.count, 0);
-    return { total: this.logicalCount, treesNear: this.lod === 'near' ? treeCount : 0,
-      treesMid: this.lod === 'mid' ? treeCount : 0, treesFar: this.lod === 'far' ? treeCount : 0,
+    return { total: this.logicalCount, treesNear: treeNear,
+      treesMid: treeMid, treesFar: treeFar,
       shrubs: count(this.shrubs), grass: count(this.grass), ferns: count(this.ferns), dead: count(this.dead) };
   }
   getLogicalPositions(): number[] { return this.logicalPositions.slice(); }
@@ -142,19 +168,24 @@ export class VegetationChunkRenderer {
       ? `${this.logicalPositions[0].toFixed(3)},${(this.logicalPositions[1] + this.road.getOriginOffsetZ()).toFixed(3)},origin=${this.road.getOriginOffsetZ().toFixed(3)}` : 'empty';
   }
 
+  private createTreeBatch(variant: TreeLodVariant, capacity: number): TreeBatch {
+    return { variant, near: this.createMesh(variant.near, capacity), mid: this.createMesh(variant.mid, capacity),
+      far: this.createMesh(variant.far, capacity), count: 0, nearCount: 0, midCount: 0, farCount: 0,
+      ...this.createSource(capacity) };
+  }
   private createGroundBatch(variant: GroundLodVariant, capacity: number): GroundBatch {
-    return { variant, near: this.createMesh(variant.near, capacity), mid: this.createMesh(variant.mid, capacity), count: 0 };
+    return { variant, near: this.createMesh(variant.near, capacity), mid: this.createMesh(variant.mid, capacity),
+      count: 0, nearCount: 0, midCount: 0, ...this.createSource(capacity) };
+  }
+  private createSource(capacity: number): InstanceSource {
+    return { matrices: new Float32Array(capacity * 16), colors: new Float32Array(capacity * 3),
+      positions: new Float32Array(capacity * 3), lodStates: new Uint8Array(capacity).fill(3) };
   }
   private createMesh(variant: VegetationGeometry, capacity: number): InstancedMesh {
     const mesh = new InstancedMesh(variant.geometry, variant.material, capacity);
     mesh.name = `ProceduralVegetation:${variant.id}`; mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.receiveShadow = true; mesh.count = 0; return mesh;
   }
-  private setGroundVisibility(batches: readonly GroundBatch[], near: boolean, mid: boolean, shadow: boolean): void {
-    for (const batch of batches) { batch.near.visible = near; batch.mid.visible = !near && mid;
-      batch.near.castShadow = shadow; batch.mid.castShadow = false; }
-  }
-
   private placeTree(i: number, start: number, distant: boolean): void {
     const salt = distant ? 210 : 17;
     const clusterIndex = Math.floor(i / (distant ? 4 : 3));
@@ -187,7 +218,7 @@ export class VegetationChunkRenderer {
     const instanceIndex = batch.count++;
     const brightness = 0.91 + hash01(this.road.seed + 311, this.index, i) * 0.14;
     tint.setRGB(brightness * 0.97, brightness, brightness * (batch.variant.family === 'spruce' ? 1.01 : 0.95));
-    for (const mesh of [batch.near, batch.mid, batch.far]) { mesh.setMatrixAt(instanceIndex, matrix); mesh.setColorAt(instanceIndex, tint); }
+    this.storeInstance(batch, instanceIndex, matrix, tint, position);
     this.record(position);
   }
 
@@ -211,21 +242,74 @@ export class VegetationChunkRenderer {
     const batch = batches[variantIndex]; const instanceIndex = batch.count++;
     const brightness = 0.9 + hash01(this.road.seed + key + 13, this.index, i) * 0.14;
     tint.setRGB(brightness * 0.98, brightness, brightness * 0.93);
-    for (const mesh of [batch.near, batch.mid]) { mesh.setMatrixAt(instanceIndex, matrix); mesh.setColorAt(instanceIndex, tint); }
+    this.storeInstance(batch, instanceIndex, matrix, tint, position);
     this.record(position);
   }
   private record(value: Vector3): void { this.logicalCount++;
     if (this.logicalPositions.length < 24) this.logicalPositions.push(value.x, value.z - this.road.getOriginOffsetZ()); }
   private flush(): void {
     for (const batch of this.trees) {
-      this.flushMesh(batch.near, batch.count);
-      this.flushMesh(batch.mid, batch.count, batch.near);
-      this.flushMesh(batch.far, batch.count, batch.near);
+      batch.nearCount = batch.midCount = 0; batch.farCount = batch.count;
+      for (let i = 0; i < batch.count; i++) this.copyInstance(batch, i, batch.far, i);
+      this.flushMesh(batch.near, 0);
+      this.flushMesh(batch.mid, 0);
+      this.flushMesh(batch.far, batch.count);
     }
     for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead]) {
-      this.flushMesh(batch.near, batch.count);
-      this.flushMesh(batch.mid, batch.count, batch.near);
+      batch.nearCount = batch.midCount = 0;
+      this.flushMesh(batch.near, 0);
+      this.flushMesh(batch.mid, 0);
     }
+  }
+  private storeInstance(batch: InstanceSource, index: number, value: Matrix4, valueColor: Color, valuePosition: Vector3): void {
+    value.toArray(batch.matrices, index * 16); valueColor.toArray(batch.colors, index * 3);
+    batch.positions[index * 3] = valuePosition.x; batch.positions[index * 3 + 1] = valuePosition.y;
+    batch.positions[index * 3 + 2] = valuePosition.z;
+  }
+  private copyInstance(batch: InstanceSource, sourceIndex: number, target: InstancedMesh, targetIndex: number): void {
+    matrix.fromArray(batch.matrices, sourceIndex * 16); tint.fromArray(batch.colors, sourceIndex * 3);
+    target.setMatrixAt(targetIndex, matrix); target.setColorAt(targetIndex, tint);
+  }
+  private horizontalDistance(values: Float32Array, index: number, camera: Vector3): number {
+    const dx = values[index * 3] - camera.x; const dz = values[index * 3 + 2] - camera.z;
+    return Math.hypot(dx, dz);
+  }
+  private treeLod(distance: number, near: number, mid: number, far: number, previous: number, direct: boolean): number {
+    if (direct) return distance <= near ? 0 : distance <= mid ? 1 : distance <= far ? 2 : 3;
+    if (previous === 0) return distance <= near + 12 ? 0 : distance <= mid ? 1 : distance <= far ? 2 : 3;
+    if (previous === 1) return distance < near - 10 ? 0 : distance <= mid + 16 ? 1 : distance <= far ? 2 : 3;
+    if (previous === 2) return distance < mid - 14 ? 1 : distance <= far + 22 ? 2 : 3;
+    return distance < far - 18 ? 2 : 3;
+  }
+  private updateGroundLod(batches: GroundBatch[], camera: Vector3, near: number, far: number,
+    direct: boolean, shadow: boolean): void {
+    for (const batch of batches) {
+      let changed = direct;
+      for (let sourceIndex = 0; sourceIndex < batch.count; sourceIndex++) {
+        const distance = this.horizontalDistance(batch.positions, sourceIndex, camera);
+        const previous = batch.lodStates[sourceIndex];
+        const lod = direct ? (distance <= near ? 0 : distance <= far ? 1 : 3)
+          : previous === 0 ? (distance <= near + 7 ? 0 : distance <= far ? 1 : 3)
+            : previous === 1 ? (distance < near - 6 ? 0 : distance <= far + 12 ? 1 : 3)
+              : distance < far - 10 ? 1 : 3;
+        if (lod !== batch.lodStates[sourceIndex]) changed = true;
+        batch.lodStates[sourceIndex] = lod;
+      }
+      if (changed) {
+        batch.nearCount = batch.midCount = 0;
+        for (let sourceIndex = 0; sourceIndex < batch.count; sourceIndex++) {
+          const lod = batch.lodStates[sourceIndex];
+          if (lod === 0) this.copyInstance(batch, sourceIndex, batch.near, batch.nearCount++);
+          else if (lod === 1) this.copyInstance(batch, sourceIndex, batch.mid, batch.midCount++);
+        }
+        this.commitMesh(batch.near, batch.nearCount); this.commitMesh(batch.mid, batch.midCount);
+      }
+      batch.near.castShadow = shadow && this.shadows && this.shadowDistance > 0; batch.mid.castShadow = false;
+    }
+  }
+  private commitMesh(mesh: InstancedMesh, count: number): void {
+    mesh.count = count; mesh.visible = count > 0; mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
   private flushMesh(mesh: InstancedMesh, count: number, boundsSource?: InstancedMesh): void {
     mesh.count = count; mesh.instanceMatrix.needsUpdate = true;

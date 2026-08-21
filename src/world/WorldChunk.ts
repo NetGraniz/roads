@@ -15,6 +15,7 @@ const tempMatrix = new Matrix4();
 const tempPosition = new Vector3();
 const tempScale = new Vector3();
 const tempQuat = new Quaternion();
+const tempCameraPosition = new Vector3();
 const up = new Vector3(0, 1, 0);
 const color = new Color();
 
@@ -113,9 +114,15 @@ export class WorldChunk {
   }
 
   setLod(distanceInChunks: number): void {
-    this.vegetation.setLod(distanceInChunks);
     this.rocks.visible = distanceInChunks <= 4;
     this.roadsideFeature.setLod(distanceInChunks);
+  }
+
+  updateVegetationLod(cameraPosition: Vector3, force = false): void {
+    // Vegetation source matrices use the chunk's local coordinate space. A
+    // floating-origin shift lives on the chunk group until it is recycled.
+    tempCameraPosition.copy(cameraPosition).sub(this.group.position);
+    this.vegetation.updateCameraLod(tempCameraPosition, force);
   }
 
   /** Move already-built render data during a floating-origin transaction. */

@@ -13,10 +13,14 @@ const sections: readonly [string, readonly RangeSpec[]][] = [
     { key: 'terrainDistance', label: 'Terrain Distance', min: 400, max: 1200, step: 50, suffix: ' m', heavy: true }
   ]],
   ['WORLD', [
-    { key: 'vegetationDistance', label: 'Vegetation Distance', min: 100, max: 900, step: 50, suffix: ' m', heavy: true },
     { key: 'objectDensity', label: 'Rock / Object Density', min: 0, max: 300, step: 10, suffix: '%', heavy: true }
   ]],
   ['VEGETATION', [
+    { key: 'treeNearDistance', label: 'Tree Near Detail', min: 50, max: 180, step: 5, suffix: ' m', heavy: true },
+    { key: 'treeMidDistance', label: 'Tree Mid Detail', min: 120, max: 450, step: 10, suffix: ' m', heavy: true },
+    { key: 'treeFarDistance', label: 'Tree Far Distance', min: 300, max: 900, step: 25, suffix: ' m', heavy: true },
+    { key: 'bushDistance', label: 'Bush Distance', min: 60, max: 300, step: 10, suffix: ' m', heavy: true },
+    { key: 'grassDistance', label: 'Grass Distance', min: 20, max: 120, step: 5, suffix: ' m', heavy: true },
     { key: 'vegetationDensity', label: 'Vegetation Density', min: 0, max: 300, step: 10, suffix: '%', heavy: true },
     { key: 'grassDensity', label: 'Grass Density', min: 0, max: 300, step: 10, suffix: '%', heavy: true },
     { key: 'bushDensity', label: 'Bush Density', min: 0, max: 300, step: 10, suffix: '%', heavy: true },

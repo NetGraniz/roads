@@ -129,15 +129,20 @@ export class MusicPlayer {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       this.seekPointerId = event.pointerId;
       this.seeking = true;
-      this.previewSeek();
+      this.updateSeekFromPointer(event);
+      try { this.progress.setPointerCapture(event.pointerId); } catch { /* native range still reports pointerup */ }
+    });
+    this.progress.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== this.seekPointerId) return;
+      event.preventDefault();
+      this.updateSeekFromPointer(event);
     });
     this.progress.addEventListener('pointerup', (event) => {
       if (event.pointerId !== this.seekPointerId) return;
+      event.preventDefault();
+      this.updateSeekFromPointer(event);
       this.seekPointerId = null;
-      // Chromium updates a native range's value after pointerup in some input
-      // paths. Commit on the next animation frame so we always read the final
-      // native value and never re-seek from a synthetic click coordinate.
-      this.scheduleSeekCommit();
+      this.commitSeek();
     });
     this.progress.addEventListener('pointercancel', (event) => {
       if (event.pointerId !== this.seekPointerId) return;
@@ -397,6 +402,14 @@ export class MusicPlayer {
       this.previewSeek();
       this.commitSeek();
     });
+  }
+
+  private updateSeekFromPointer(event: PointerEvent): void {
+    const bounds = this.progress.getBoundingClientRect();
+    if (bounds.width <= 0) return;
+    const ratio = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+    this.progress.value = String(Math.round(ratio * 1000));
+    this.previewSeek();
   }
 
   private commitSeek(): void {

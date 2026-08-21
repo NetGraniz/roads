@@ -2,7 +2,8 @@ export type TimeMode = 'day' | 'night' | 'auto';
 export type CloudQuality = 'low' | 'medium' | 'high';
 
 export interface GraphicsSettings {
-  renderScale: number; drawDistance: number; terrainDistance: number; vegetationDistance: number;
+  renderScale: number; drawDistance: number; terrainDistance: number;
+  treeNearDistance: number; treeMidDistance: number; treeFarDistance: number; bushDistance: number; grassDistance: number;
   vegetationDensity: number; grassDensity: number; bushDensity: number; treeDensity: number; objectDensity: number;
   shadows: boolean; shadowResolution: 512 | 1024 | 2048 | 4096; shadowDistance: number; shadowSoftness: number;
   vegetationShadows: boolean; headlightShadows: boolean; headlightDistance: number;
@@ -14,7 +15,8 @@ export interface GraphicsSettings {
 }
 
 export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> = {
-  renderScale: 1, drawDistance: 700, terrainDistance: 800, vegetationDistance: 500,
+  renderScale: 1, drawDistance: 700, terrainDistance: 800,
+  treeNearDistance: 95, treeMidDistance: 260, treeFarDistance: 600, bushDistance: 200, grassDistance: 65,
   vegetationDensity: 100, grassDensity: 100, bushDensity: 100, treeDensity: 100, objectDensity: 100,
   shadows: true, shadowResolution: 1024, shadowDistance: 70, shadowSoftness: 2,
   vegetationShadows: true, headlightShadows: false, headlightDistance: 85,
