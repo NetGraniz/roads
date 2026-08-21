@@ -27,6 +27,8 @@ export class CameraController {
   private readonly desiredLook = new Vector3();
   private readonly lookTarget = new Vector3();
   private readonly vehicleForward = new Vector3();
+  private readonly appliedBassOffset = new Vector3();
+  private readonly bassDirection = new Vector3();
   private followYaw = 0;
   private initialized = false;
   private inspectionMode = false;
@@ -122,6 +124,10 @@ export class CameraController {
 
   update(dt: number, vehicle: Vehicle, bass?: BassAnalysis): void {
     this.elapsed += dt;
+    // Remove last frame's presentation-only kick before calculating the
+    // normal damped chase camera. This prevents the pulse from accumulating.
+    this.camera.position.sub(this.appliedBassOffset);
+    this.appliedBassOffset.set(0, 0, 0);
     this.updateEffectLayers(dt, vehicle, bass);
     this.updateFollowYaw(dt, vehicle.renderHeading);
     if (this.mode !== 2) this.updateOrbitState(dt, vehicle);
@@ -142,6 +148,13 @@ export class CameraController {
     }
     const floor = this.road.terrainHeight(this.camera.position.x, this.camera.position.z) + CONFIG.camera.terrainClearance;
     if (this.camera.position.y < floor) this.camera.position.y += (floor - this.camera.position.y) * (1 - Math.exp(-12 * dt));
+    if (this.bassCameraOffset > 0.0001) {
+      this.bassDirection.copy(this.camera.position).sub(this.lookTarget);
+      if (this.bassDirection.lengthSq() > 0.0001) {
+        this.appliedBassOffset.copy(this.bassDirection.normalize()).multiplyScalar(this.bassCameraOffset);
+        this.camera.position.add(this.appliedBassOffset);
+      }
+    }
     this.camera.lookAt(this.lookTarget);
     const speedEffect = this.getSpeedEffect(vehicle);
     const dynamicFov = this.settings ? this.settings.dynamicFov / 100 * this.settings.speedEffectsMaster / 100 : 1;
@@ -153,6 +166,8 @@ export class CameraController {
   }
 
   snapTo(vehicle: Vehicle): void {
+    this.camera.position.sub(this.appliedBassOffset);
+    this.appliedBassOffset.set(0, 0, 0);
     this.followYaw = vehicle.renderHeading;
     this.orbitDistance = this.targetOrbitDistance;
     this.calculateTargets(vehicle);
@@ -211,7 +226,7 @@ export class CameraController {
       return;
     }
     const orbitHeading = this.followYaw + this.orbitYaw;
-    const effectiveDistance = this.orbitDistance + this.speedCameraOffset + this.bassCameraOffset;
+    const effectiveDistance = this.orbitDistance + this.speedCameraOffset;
     const horizontalDistance = Math.cos(this.orbitPitch) * effectiveDistance;
     this.desiredPosition.set(
       vehiclePosition.x + Math.sin(orbitHeading) * horizontalDistance,
@@ -257,7 +272,7 @@ export class CameraController {
       const strength = this.settings.bassEffectStrength / 100;
       this.bassPulseStrength = Math.max(this.bassPulseStrength, MathUtils.clamp(bass.hitStrength * strength, 0, 1));
     }
-    const attackTarget = this.bassPulseStrength * 0.85;
+    const attackTarget = this.bassPulseStrength * 1.25;
     if (attackTarget > this.bassCameraOffset) {
       this.bassCameraOffset = MathUtils.lerp(this.bassCameraOffset, attackTarget, 1 - Math.exp(-34 * dt));
     } else {
@@ -276,8 +291,8 @@ export class CameraController {
 
   private getCameraShake(vehicle: Vehicle): { x: number; y: number } {
     const strength = (this.settings?.cameraShake ?? 0) / 100 * (this.settings?.speedEffectsMaster ?? 0) / 100;
-    const amount = this.getSpeedEffect(vehicle) * strength * 0.045;
-    return { x: Math.sin(this.elapsed * 23.7) * amount, y: Math.sin(this.elapsed * 31.1 + 0.8) * amount * 0.65 };
+    const amount = this.getSpeedEffect(vehicle) * strength * 0.026;
+    return { x: Math.sin(this.elapsed * 5.7) * amount, y: Math.sin(this.elapsed * 7.1 + 0.8) * amount * 0.55 };
   }
 
   private wrapAngle(angle: number): number { return MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI; }

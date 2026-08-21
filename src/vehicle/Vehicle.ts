@@ -176,11 +176,11 @@ export class Vehicle implements VehicleState {
     this.shiftJoltTime = Math.max(0, this.shiftJoltTime - dt);
     const joltEnvelope = this.shiftJoltTime / 0.3;
     const joltPulse = Math.sin((1 - joltEnvelope) * Math.PI) * joltEnvelope * this.shiftJoltDirection;
-    const targetPitch = roadPitch + MathUtils.clamp(this.longitudinalAcceleration * 0.007, -0.04, 0.04) - joltPulse * 0.055;
+    const targetPitch = roadPitch + MathUtils.clamp(this.longitudinalAcceleration * 0.007, -0.04, 0.04) - joltPulse * 0.012;
     const targetRoll = MathUtils.clamp(-this.yawRate * this.longitudinalVelocity * 0.006, -0.085, 0.085);
     this.bodyPitch += (targetPitch - this.bodyPitch) * (1 - Math.exp(-7 * dt));
     this.bodyRoll += (targetRoll - this.bodyRoll) * (1 - Math.exp(-6 * dt));
-    this.bodyJoltOffset = joltPulse * 0.11;
+    this.bodyJoltOffset = 0;
 
     this.wheelRotation -= this.longitudinalVelocity * dt / config.wheelRadius;
     this.vehicleModel.updateEffects(dt);

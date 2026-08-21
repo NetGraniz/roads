@@ -21,7 +21,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> = {
   ambientOcclusion: false, bloom: true, antiAliasing: true, sunGlare: 45, lensFlare: 25,
   clouds: true, cloudDensity: 55, cloudCoverage: 50, cloudOpacity: 60, cloudSpeed: 30, cloudQuality: 'medium',
   timeMode: 'day', cycleLengthMinutes: 20,
-  speedEffectsMaster: 55, dynamicFov: 60, speedStreaks: 35, cameraShake: 20, highSpeedCameraLag: 45,
+  speedEffectsMaster: 55, dynamicFov: 60, speedStreaks: 35, cameraShake: 5, highSpeedCameraLag: 45,
   bassReactiveCamera: false, bassEffectStrength: 35, bassFovEffect: 20
 };
 

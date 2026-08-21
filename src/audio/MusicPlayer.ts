@@ -48,6 +48,7 @@ export class MusicPlayer {
   private restorePosition = 0;
   private lastSavedSecond = -1;
   private seeking = false;
+  private seekPointerId: number | null = null;
   private pendingSeekSeconds = 0;
   private audioContext: AudioContext | null = null;
   private source: MediaElementAudioSourceNode | null = null;
@@ -123,10 +124,34 @@ export class MusicPlayer {
       localStorage.setItem(STORAGE.repeat, this.repeat);
       this.renderModes();
     });
-    this.progress.addEventListener('pointerdown', () => { this.seeking = true; });
-    this.progress.addEventListener('input', () => this.previewSeek());
-    this.progress.addEventListener('change', () => this.commitSeek());
-    this.progress.addEventListener('pointercancel', () => { this.seeking = false; this.renderTimeline(); });
+    this.progress.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.preventDefault();
+      this.seekPointerId = event.pointerId;
+      this.seeking = true;
+      this.progress.setPointerCapture(event.pointerId);
+      this.seekFromPointer(event);
+    });
+    this.progress.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== this.seekPointerId) return;
+      event.preventDefault();
+      this.seekFromPointer(event);
+    });
+    this.progress.addEventListener('pointerup', (event) => {
+      if (event.pointerId !== this.seekPointerId) return;
+      event.preventDefault();
+      this.seekFromPointer(event);
+      this.seekPointerId = null;
+      this.commitSeek();
+    });
+    this.progress.addEventListener('pointercancel', (event) => {
+      if (event.pointerId !== this.seekPointerId) return;
+      this.seekPointerId = null;
+      this.seeking = false;
+      this.renderTimeline();
+    });
+    this.progress.addEventListener('input', () => { if (this.seekPointerId === null) this.previewSeek(); });
+    this.progress.addEventListener('change', () => { if (this.seekPointerId === null) this.commitSeek(); });
     this.volume.addEventListener('input', () => {
       this.musicVolume = Number(this.volume.value);
       if (this.musicGain) this.musicGain.gain.value = this.musicVolume;
@@ -364,6 +389,14 @@ export class MusicPlayer {
     // zero value and restarted the track.
     this.audio.currentTime = this.pendingSeekSeconds;
     this.elapsed.textContent = this.formatTime(this.pendingSeekSeconds);
+  }
+
+  private seekFromPointer(event: PointerEvent): void {
+    const rect = this.progress.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    this.progress.value = String(Math.round(ratio * 1000));
+    this.previewSeek();
   }
 
   private commitSeek(): void {
