@@ -39,8 +39,10 @@ export class UI {
       <div class="game-shell">
         <div class="canvas-host" id="canvas-host"></div>
         <div class="hud">
-          <div class="speed"><strong id="speed">0</strong><span>КМ/Ч</span><div class="gear-indicator"><small>GEAR</small><b id="gear-value">1</b><em>/6</em><i><u id="rpm-fill"></u></i></div></div>
-          <div class="odometer" aria-label="Пробег"><div><span>TRIP</span><strong id="trip-distance">0.0 km</strong></div><div><span>TOTAL</span><strong id="total-distance">0.0 km</strong></div></div>
+          <div class="drive-readout">
+            <div class="speed"><strong id="speed">0</strong><span>КМ/Ч</span><div class="gear-indicator"><small>GEAR</small><b id="gear-value">1</b><em>/6</em><i><u id="rpm-fill"></u></i></div></div>
+            <div class="odometer" aria-label="Пробег"><div><span>TRIP</span><strong id="trip-distance">0.0 km</strong></div><div><span>TOTAL</span><strong id="total-distance">0.0 km</strong></div></div>
+          </div>
           <div class="status" id="auto-status"><i></i>AUTO OFF</div>
           <div class="cruise-panel" id="cruise-panel">
             <button class="cruise-toggle" id="cruise-toggle" aria-label="Включить круиз-контроль" aria-pressed="true"><i></i><span>CRUISE</span></button>
