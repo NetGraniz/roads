@@ -137,13 +137,19 @@ export class VegetationChunkRenderer {
     this.index = index; this.logicalPositions.length = 0; this.logicalCount = 0; this.lodDirty = true;
     for (const batch of this.trees) { batch.count = 0; batch.lodStates.fill(3); }
     for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead]) batch.count = 0;
-    const edgeTrees = Math.max(0, Math.round(CONFIG.world.treeDensity * this.treeScale));
-    const forestTrees = Math.max(0, Math.round(CONFIG.world.forestWallDensity * this.treeScale));
+    const region = this.road.regions.sample(start + CONFIG.road.chunkLength * 0.5);
+    const specialBlend = region.type === 'fields' ? region.blend : 0;
+    const treeRegionScale = 1 + (0.12 - 1) * specialBlend;
+    const forestRegionScale = 1 + (0.05 - 1) * specialBlend;
+    const grassRegionScale = 1 + (1.35 - 1) * specialBlend;
+    const bushRegionScale = 1 + (0.72 - 1) * specialBlend;
+    const edgeTrees = Math.max(0, Math.round(CONFIG.world.treeDensity * this.treeScale * treeRegionScale));
+    const forestTrees = Math.max(0, Math.round(CONFIG.world.forestWallDensity * this.treeScale * forestRegionScale));
     for (let i = 0; i < edgeTrees; i++) this.placeTree(i, start, false);
     for (let i = 0; i < forestTrees; i++) this.placeTree(i, start, true);
-    const grassCount = Math.max(0, Math.round(CONFIG.world.grassDensity * this.grassScale));
-    const fernCount = Math.max(0, Math.round(CONFIG.world.fernDensity * this.bushScale));
-    const shrubCount = Math.max(0, Math.round(CONFIG.world.bushDensity * this.bushScale));
+    const grassCount = Math.max(0, Math.round(CONFIG.world.grassDensity * this.grassScale * grassRegionScale));
+    const fernCount = Math.max(0, Math.round(CONFIG.world.fernDensity * this.bushScale * bushRegionScale));
+    const shrubCount = Math.max(0, Math.round(CONFIG.world.bushDensity * this.bushScale * bushRegionScale));
     for (let i = 0; i < grassCount; i++) this.placeGroundPlant(this.grass, 31, i, start, 4.9, 11.2, 0.32, 0.95, true);
     for (let i = 0; i < fernCount; i++) this.placeGroundPlant(this.ferns, 47, i, start, 6, 17, 0.52, 1.12, true);
     for (let i = 0; i < shrubCount; i++) this.placeGroundPlant(this.shrubs, 61, i, start, 7.6, 31, 0.72, 1.85, false);

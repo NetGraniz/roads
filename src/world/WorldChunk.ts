@@ -1,6 +1,6 @@
 import {
   Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color,
-  Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3
+  Group, IcosahedronGeometry, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, Vector3
 } from 'three';
 import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { hash01 } from './SeededRandom';
@@ -254,11 +254,19 @@ export class WorldChunk {
     }
     const normals = geometry.getAttribute('normal') as BufferAttribute;
     for (let i = 0; i < colors.count; i++) {
+      const longitudinal = Math.floor(i / row);
+      const s = start + longitudinal / CONFIG.road.chunkSegments * CONFIG.road.chunkLength;
+      const region = this.roadGenerator.regions.sample(s);
       const slope = 1 - Math.max(0, normals.getY(i));
       const height = positions.getY(i);
       const variation = hash01(this.roadGenerator.seed + 1, this.index, i);
-      color.setHSL(0.275 - slope * 0.055 + variation * 0.018, 0.33 - slope * 0.08,
-        0.23 + variation * 0.06 + Math.max(-0.02, Math.min(0.02, height * 0.003)) - slope * 0.055);
+      const forestHue = 0.275 - slope * 0.055 + variation * 0.018;
+      const fieldsHue = 0.205 - slope * 0.025 + variation * 0.025;
+      const fieldsBlend = region.type === 'fields' ? region.blend : 0;
+      color.setHSL(MathUtils.lerp(forestHue, fieldsHue, fieldsBlend),
+        MathUtils.lerp(0.33 - slope * 0.08, 0.39 - slope * 0.05, fieldsBlend),
+        MathUtils.lerp(0.23 + variation * 0.06, 0.31 + variation * 0.075, fieldsBlend)
+          + Math.max(-0.02, Math.min(0.02, height * 0.003)) - slope * 0.055);
       colors.setXYZ(i, color.r, color.g, color.b);
     }
     colors.needsUpdate = true;
@@ -300,7 +308,9 @@ export class WorldChunk {
 
   private updateScenery(start: number): void {
     this.vegetation.update(this.index, start);
-    const rockCount = Math.max(0, Math.round(CONFIG.world.rockDensity * this.objectScale));
+    const region = this.roadGenerator.regions.sample(start + CONFIG.road.chunkLength * 0.5);
+    const fieldsBlend = region.type === 'fields' ? region.blend : 0;
+    const rockCount = Math.max(0, Math.round(CONFIG.world.rockDensity * this.objectScale * (1 - fieldsBlend * 0.65)));
     this.rocks.count = rockCount;
     for (let i = 0; i < rockCount; i++) {
       const s = start + hash01(this.roadGenerator.seed + 4, this.index, i * 3) * CONFIG.road.chunkLength;

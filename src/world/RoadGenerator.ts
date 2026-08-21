@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { CONFIG } from '../config/gameConfig';
 import { hash01 } from './SeededRandom';
+import { WorldRegionDirector, type WorldRegionSample } from './WorldRegionDirector';
 
 export interface RoadSample {
   position: Vector3;
@@ -34,13 +35,17 @@ export interface GroundSurface {
 }
 
 export class RoadGenerator {
+  readonly regions: WorldRegionDirector;
   private readonly phases: number[];
+  private readonly regionSample: WorldRegionSample;
   private readonly featureSample: RoadSample;
   private readonly featurePlacement: RoadsideFeaturePlacement;
   private originOffsetZ = 0;
 
   constructor(readonly seed: number = CONFIG.seed) {
+    this.regions = new WorldRegionDirector(seed);
     this.phases = [0, 1, 2, 3, 4].map((i) => hash01(seed, i) * Math.PI * 2);
+    this.regionSample = this.regions.sample(0);
     this.featureSample = this.createSample();
     this.featurePlacement = this.createRoadsideFeaturePlacement();
   }
@@ -200,8 +205,14 @@ export class RoadGenerator {
     const groundedRoadEdge = CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth;
     const blend = Math.min(1, Math.max(0, (distance - groundedRoadEdge) / 18));
     const logicalZ = renderZ - this.originOffsetZ;
-    const hills = 4.2 * Math.sin(x * 0.031 + logicalZ * 0.012 + this.phases[3])
+    const forestHills = 4.2 * Math.sin(x * 0.031 + logicalZ * 0.012 + this.phases[3])
       + 2.4 * Math.sin(x * 0.073 - logicalZ * 0.019 + this.phases[4]);
+    const region = this.regions.sample(s, this.regionSample);
+    const fieldsHills = 1.35 * Math.sin(x * 0.014 + logicalZ * 0.004 + this.phases[3])
+      + 0.55 * Math.sin(x * 0.035 - logicalZ * 0.007 + this.phases[4]);
+    const hills = region.type === 'fields'
+      ? forestHills + (fieldsHills - forestHills) * region.blend
+      : forestHills;
     return base - 0.02 + hills * blend;
   }
 
@@ -265,9 +276,28 @@ export class RoadGenerator {
     const dz = position.z - (-distance + this.originOffsetZ);
     return dx * dx + dz * dz;
   }
-  private x(s: number): number { return 18 * Math.sin(s * 0.0038 + this.phases[0]) + 8 * Math.sin(s * 0.009 + this.phases[1]) + 3 * Math.sin(s * 0.017 + this.phases[2]); }
-  private dx(s: number): number { return 18 * 0.0038 * Math.cos(s * 0.0038 + this.phases[0]) + 8 * 0.009 * Math.cos(s * 0.009 + this.phases[1]) + 3 * 0.017 * Math.cos(s * 0.017 + this.phases[2]); }
-  private ddx(s: number): number { return -18 * 0.0038 ** 2 * Math.sin(s * 0.0038 + this.phases[0]) - 8 * 0.009 ** 2 * Math.sin(s * 0.009 + this.phases[1]) - 3 * 0.017 ** 2 * Math.sin(s * 0.017 + this.phases[2]); }
-  private height(s: number): number { return 1.8 * Math.sin(s * 0.005 + this.phases[3]) + 0.8 * Math.sin(s * 0.014 + this.phases[4]); }
-  private heightSlope(s: number): number { return 1.8 * 0.005 * Math.cos(s * 0.005 + this.phases[3]) + 0.8 * 0.014 * Math.cos(s * 0.014 + this.phases[4]); }
+  private x(s: number): number {
+    const forest = this.forestX(s);
+    const region = this.regions.sample(s, this.regionSample);
+    if (region.type !== 'fields') return forest;
+    const fields = 25 * Math.sin(s * 0.00165 + this.phases[0]) + 4 * Math.sin(s * 0.0042 + this.phases[1]);
+    return forest + (fields - forest) * region.blend;
+  }
+  private dx(s: number): number { return (this.x(s + 0.5) - this.x(Math.max(0, s - 0.5))) / (s > 0.5 ? 1 : 0.5); }
+  private ddx(s: number): number { return (this.dx(s + 1) - this.dx(Math.max(0, s - 1))) / (s > 1 ? 2 : 1); }
+  private height(s: number): number {
+    const forest = this.forestHeight(s);
+    const region = this.regions.sample(s, this.regionSample);
+    if (region.type !== 'fields') return forest;
+    const fields = 1.15 * Math.sin(s * 0.0021 + this.phases[3]) + 0.38 * Math.sin(s * 0.006 + this.phases[4]);
+    return forest + (fields - forest) * region.blend;
+  }
+  private heightSlope(s: number): number { return (this.height(s + 0.5) - this.height(Math.max(0, s - 0.5))) / (s > 0.5 ? 1 : 0.5); }
+  private forestX(s: number): number {
+    return 18 * Math.sin(s * 0.0038 + this.phases[0]) + 8 * Math.sin(s * 0.009 + this.phases[1])
+      + 3 * Math.sin(s * 0.017 + this.phases[2]);
+  }
+  private forestHeight(s: number): number {
+    return 1.8 * Math.sin(s * 0.005 + this.phases[3]) + 0.8 * Math.sin(s * 0.014 + this.phases[4]);
+  }
 }
