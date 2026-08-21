@@ -52,6 +52,7 @@ export class Game {
   private readonly fxaaPass = new ShaderPass(FXAAShader);
   private readonly autopilotControl: VehicleControls = { throttle: 0, brake: 0, steering: 0 };
   private readonly debugInspection = import.meta.env.DEV && new URLSearchParams(location.search).has('debugDistance');
+  private readonly stabilityDiagnostics = new URLSearchParams(location.search).has('stabilityTest');
   private started = false;
   private debugEnabled = false;
   private vegetationDebugEnabled = false;
@@ -301,10 +302,21 @@ export class Game {
     this.diagnosticsTimer = 0;
     this.physicsFps = this.physicsStepsSinceDiagnostics / Math.max(.001, diagnosticsWindow);
     this.physicsStepsSinceDiagnostics = 0;
-    const stats = this.world.getDebugStats();
     this.lastMaxFrameTimeMs = this.maxFrameTimeMs;
     this.maxFrameTimeMs = 0;
     const cameraState = this.cameraController.getDebugState();
+    this.renderer.domElement.dataset.fps = this.smoothedFps.toFixed(1);
+    this.renderer.domElement.dataset.frameTime = (1000 / Math.max(1, this.smoothedFps)).toFixed(2);
+    this.renderer.domElement.dataset.maxFrameTime = this.lastMaxFrameTimeMs.toFixed(2);
+    this.renderer.domElement.dataset.physicsFps = this.physicsFps.toFixed(1);
+    this.renderer.domElement.dataset.bassEnergy = this.lastBass.energy.toFixed(4);
+    this.renderer.domElement.dataset.bassHit = this.lastBass.hit ? 'true' : 'false';
+    this.renderer.domElement.dataset.bassCameraOffset = cameraState.bassCameraOffset.toFixed(4);
+    // A full world traversal and vegetation fingerprint every 250 ms caused
+    // periodic main-thread stalls during normal driving. Keep the expensive
+    // diagnostics exclusively for visible debug modes and automated probes.
+    if (!this.debugEnabled && !this.vegetationDebugEnabled && !this.stabilityDiagnostics) return;
+    const stats = this.world.getDebugStats();
     const shadowState = this.atmosphere.getDebugState();
     if (!this.world.hasChunk(this.vehicle.currentChunkIndex)) this.worldInvariantFailures++;
     const cameraDistance = this.camera.position.distanceTo(this.vehicle.renderPosition);

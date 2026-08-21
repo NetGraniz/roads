@@ -272,7 +272,9 @@ export class CameraController {
       const strength = this.settings.bassEffectStrength / 100;
       this.bassPulseStrength = Math.max(this.bassPulseStrength, MathUtils.clamp(bass.hitStrength * strength, 0, 1));
     }
-    const attackTarget = this.bassPulseStrength * 1.25;
+    // Bass distance is deliberately obvious at 100% strength. The detector
+    // still gates this to real transients, so quiet passages remain stable.
+    const attackTarget = this.bassPulseStrength * 3.2;
     if (attackTarget > this.bassCameraOffset) {
       this.bassCameraOffset = MathUtils.lerp(this.bassCameraOffset, attackTarget, 1 - Math.exp(-34 * dt));
     } else {
@@ -291,8 +293,8 @@ export class CameraController {
 
   private getCameraShake(vehicle: Vehicle): { x: number; y: number } {
     const strength = (this.settings?.cameraShake ?? 0) / 100 * (this.settings?.speedEffectsMaster ?? 0) / 100;
-    const amount = this.getSpeedEffect(vehicle) * strength * 0.026;
-    return { x: Math.sin(this.elapsed * 5.7) * amount, y: Math.sin(this.elapsed * 7.1 + 0.8) * amount * 0.55 };
+    const amount = this.getSpeedEffect(vehicle) * strength * 0.012;
+    return { x: Math.sin(this.elapsed * 2.3) * amount, y: Math.sin(this.elapsed * 3.1 + 0.8) * amount * 0.45 };
   }
 
   private wrapAngle(angle: number): number { return MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI; }

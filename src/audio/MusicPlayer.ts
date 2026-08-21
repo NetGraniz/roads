@@ -126,11 +126,12 @@ export class MusicPlayer {
     });
     this.progress.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
-      event.preventDefault();
       this.seekPointerId = event.pointerId;
       this.seeking = true;
-      this.progress.setPointerCapture(event.pointerId);
+      // Seek before pointer capture. Some Chromium/Windows combinations can
+      // reject capture for a native range input; seeking must still work.
       this.seekFromPointer(event);
+      try { this.progress.setPointerCapture(event.pointerId); } catch { /* click fallback remains active */ }
     });
     this.progress.addEventListener('pointermove', (event) => {
       if (event.pointerId !== this.seekPointerId) return;
@@ -149,6 +150,15 @@ export class MusicPlayer {
       this.seekPointerId = null;
       this.seeking = false;
       this.renderTimeline();
+    });
+    // Native range event ordering differs between mouse, pen and touch. This
+    // trusted click fallback makes a paused track seek even if capture or the
+    // native input/change pair was swallowed by the browser.
+    this.progress.addEventListener('click', (event) => {
+      if (this.seekPointerId !== null) return;
+      this.seeking = true;
+      this.seekFromPointer(event);
+      this.commitSeek();
     });
     this.progress.addEventListener('input', () => { if (this.seekPointerId === null) this.previewSeek(); });
     this.progress.addEventListener('change', () => { if (this.seekPointerId === null) this.commitSeek(); });
