@@ -58,13 +58,17 @@ export class WorldRegionDirector {
   sample(roadDistance: number, target?: WorldRegionSample): WorldRegionSample {
     const distance = Math.max(0, roadDistance);
     this.ensureThrough(distance);
-    const next = this.regions.find((region) => region.endDistance >= distance);
+    let previous: SpecialRegionRecord | undefined;
+    let next: SpecialRegionRecord | undefined;
+    for (const region of this.regions) {
+      if (region.endDistance >= distance) { next = region; break; }
+      previous = region;
+    }
     if (next && distance >= next.startDistance) {
       const transitionIn = smoothstep((distance - next.startDistance) / next.transitionDistance);
       const transitionOut = smoothstep((next.endDistance - distance) / next.transitionDistance);
       return this.copySample(next, target, Math.min(transitionIn, transitionOut), distance);
     }
-    const previous = [...this.regions].reverse().find((region) => region.endDistance < distance);
     const forestStart = previous?.endDistance ?? 0;
     const forestEnd = next?.startDistance ?? Number.POSITIVE_INFINITY;
     const span = forestEnd - forestStart;
