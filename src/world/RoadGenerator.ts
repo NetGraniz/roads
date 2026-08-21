@@ -63,6 +63,11 @@ export class RoadGenerator {
   }
 
   getRoadsideFeaturePlacement(chunkIndex: number, target: RoadsideFeaturePlacement): boolean {
+    const region = this.regions.sample((chunkIndex + 0.5) * CONFIG.road.chunkLength, this.regionSample);
+    if ((region.type === 'coast' || region.type === 'river_bridge') && region.blend > 0.2) {
+      target.type = 'none';
+      return false;
+    }
     const roll = chunkIndex < 3 ? 1 : hash01(this.seed + 901, chunkIndex, 0);
     target.type = roll < 0.045 ? 'station' : roll < 0.115 ? 'rest' : 'none';
     if (target.type === 'none') return false;
@@ -156,6 +161,11 @@ export class RoadGenerator {
     return target;
   }
 
+  getWaterLevel(roadDistance: number): number {
+    const region = this.regions.sample(roadDistance, this.regionSample);
+    return region.type === 'coast' ? -5.8 : -6.5;
+  }
+
   getMaximumRoadGroundGap(maxDistance = 10_000): number {
     const sample = this.createSample();
     const offsets = [0, -CONFIG.road.width * 0.5, CONFIG.road.width * 0.5,
@@ -213,7 +223,16 @@ export class RoadGenerator {
     const hills = region.type === 'fields'
       ? forestHills + (fieldsHills - forestHills) * region.blend
       : forestHills;
-    return base - 0.02 + hills * blend;
+    let terrain = base - 0.02 + hills * blend;
+    if (region.type === 'coast') {
+      const signedWaterDistance = (x - roadX) * region.waterSide;
+      const shore = this.smoothstep((signedWaterDistance - 18) / 68);
+      const coastLand = base - 0.02 + forestHills * blend * (1 - shore * 0.72);
+      const seaFloor = this.getWaterLevel(s) - 4.5 - 1.2 * Math.sin(x * 0.018 + logicalZ * 0.006);
+      const coastTerrain = coastLand + (seaFloor - coastLand) * shore;
+      terrain += (coastTerrain - terrain) * region.blend;
+    }
+    return terrain;
   }
 
   private flattenStartArea(x: number, renderZ: number, naturalHeight: number): number {
@@ -279,18 +298,30 @@ export class RoadGenerator {
   private x(s: number): number {
     const forest = this.forestX(s);
     const region = this.regions.sample(s, this.regionSample);
-    if (region.type !== 'fields') return forest;
-    const fields = 25 * Math.sin(s * 0.00165 + this.phases[0]) + 4 * Math.sin(s * 0.0042 + this.phases[1]);
-    return forest + (fields - forest) * region.blend;
+    if (region.type === 'fields') {
+      const fields = 25 * Math.sin(s * 0.00165 + this.phases[0]) + 4 * Math.sin(s * 0.0042 + this.phases[1]);
+      return forest + (fields - forest) * region.blend;
+    }
+    if (region.type === 'coast') {
+      const coast = forest + 20 * Math.sin(s * 0.00225 + this.phases[1]) + 6 * Math.sin(s * 0.0044 + this.phases[2]);
+      return forest + (coast - forest) * region.blend;
+    }
+    return forest;
   }
   private dx(s: number): number { return (this.x(s + 0.5) - this.x(Math.max(0, s - 0.5))) / (s > 0.5 ? 1 : 0.5); }
   private ddx(s: number): number { return (this.dx(s + 1) - this.dx(Math.max(0, s - 1))) / (s > 1 ? 2 : 1); }
   private height(s: number): number {
     const forest = this.forestHeight(s);
     const region = this.regions.sample(s, this.regionSample);
-    if (region.type !== 'fields') return forest;
-    const fields = 1.15 * Math.sin(s * 0.0021 + this.phases[3]) + 0.38 * Math.sin(s * 0.006 + this.phases[4]);
-    return forest + (fields - forest) * region.blend;
+    if (region.type === 'fields') {
+      const fields = 1.15 * Math.sin(s * 0.0021 + this.phases[3]) + 0.38 * Math.sin(s * 0.006 + this.phases[4]);
+      return forest + (fields - forest) * region.blend;
+    }
+    if (region.type === 'coast') {
+      const coast = 2.8 + 2.6 * Math.sin(s * 0.00155 + this.phases[3]) + 0.85 * Math.sin(s * 0.0038 + this.phases[4]);
+      return forest + (coast - forest) * region.blend;
+    }
+    return forest;
   }
   private heightSlope(s: number): number { return (this.height(s + 0.5) - this.height(Math.max(0, s - 0.5))) / (s > 0.5 ? 1 : 0.5); }
   private forestX(s: number): number {

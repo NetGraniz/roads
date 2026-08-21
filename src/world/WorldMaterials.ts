@@ -1,4 +1,29 @@
-import { Color, MeshStandardMaterial } from 'three';
+import { Color, DoubleSide, MeshPhysicalMaterial, MeshStandardMaterial } from 'three';
+
+const waterTime = { value: 0 };
+
+function proceduralWater(): MeshPhysicalMaterial {
+  const material = new MeshPhysicalMaterial({
+    color: 0x2d7184, roughness: 0.2, metalness: 0.05, transmission: 0.08,
+    transparent: true, opacity: 0.82, depthWrite: false, side: DoubleSide,
+    clearcoat: 0.75, clearcoatRoughness: 0.18, envMapIntensity: 1.35
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWaterTime = waterTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nvarying float vWaterRipple;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float waveA = sin(position.x * .105 + position.z * .052 + uWaterTime * .72);
+        float waveB = sin(position.x * .041 - position.z * .087 + uWaterTime * .47);
+        transformed.y += (waveA + waveB * .55) * .065;
+        vWaterRipple = waveA * .5 + waveB * .5;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vWaterRipple;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= .92 + vWaterRipple * .045;');
+  };
+  material.customProgramCacheKey = () => 'procedural-water-1';
+  return material;
+}
 
 function proceduralStandard(color: number, roughness: number, kind: 'road' | 'terrain'): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ color, roughness, metalness: 0, vertexColors: kind === 'terrain' });
@@ -23,6 +48,7 @@ export const materials = {
   grass: proceduralStandard(0x789b66, 1, 'terrain'),
   midGrass: proceduralStandard(0x6f9060, 1, 'terrain'),
   farGrass: proceduralStandard(0x657f58, 1, 'terrain'),
+  water: proceduralWater(),
   line: new MeshStandardMaterial({ color: 0xdedccf, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
   rock: new MeshStandardMaterial({ color: 0xffffff, roughness: 1, vertexColors: true }),
   post: new MeshStandardMaterial({ color: 0xd7d5c9, roughness: 0.9 }),
@@ -30,3 +56,5 @@ export const materials = {
   fog: new Color(0xadc8c4),
   horizon: new Color(0xc9d7c8)
 };
+
+export function updateWaterTime(seconds: number): void { waterTime.value = seconds; }

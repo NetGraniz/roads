@@ -72,6 +72,7 @@ export class WorldChunk {
   private readonly rightFarTerrain = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, FAR_CROSS_SEGMENTS), materials.farGrass);
   private readonly leftSkirt = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.farGrass);
   private readonly rightSkirt = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.farGrass);
+  private readonly water = new Mesh(terrainGeometry(CONFIG.road.chunkSegments, 2), materials.water);
   private readonly dashes = new InstancedMesh(sharedGeometry.dash, materials.line, 12);
   private readonly leftEdge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.line);
   private readonly rightEdge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.line);
@@ -91,7 +92,7 @@ export class WorldChunk {
     this.roadsideFeature = new RoadsideFeature(roadGenerator);
     this.vegetation = new VegetationChunkRenderer(roadGenerator, this.roadsideFeature, factory);
     this.group.add(this.leftFarTerrain, this.rightFarTerrain, this.leftMidTerrain, this.rightMidTerrain,
-      this.leftTerrain, this.rightTerrain, this.leftSkirt, this.rightSkirt,
+      this.leftTerrain, this.rightTerrain, this.leftSkirt, this.rightSkirt, this.water,
       this.leftVerge, this.rightVerge, this.leftShoulder, this.rightShoulder, this.road,
       this.dashes, this.leftEdge, this.rightEdge, this.vegetation.group, this.rocks, this.posts);
     this.group.add(this.roadsideFeature.group);
@@ -154,6 +155,7 @@ export class WorldChunk {
     this.updateTerrain(this.rightFarTerrain.geometry, start, CONFIG.world.midTerrainRadius, CONFIG.world.farTerrainRadius, FAR_CROSS_SEGMENTS);
     this.updateSkirt(this.leftSkirt.geometry, start, -CONFIG.world.farTerrainRadius);
     this.updateSkirt(this.rightSkirt.geometry, start, CONFIG.world.farTerrainRadius);
+    this.updateWater(start);
     this.updateMarkings(start);
     this.roadsideFeature.update(index, start);
     this.updateScenery(start);
@@ -197,7 +199,7 @@ export class WorldChunk {
   dispose(): void {
     for (const mesh of [this.road, this.leftShoulder, this.rightShoulder, this.leftVerge, this.rightVerge,
       this.leftTerrain, this.rightTerrain, this.leftMidTerrain, this.rightMidTerrain,
-      this.leftFarTerrain, this.rightFarTerrain, this.leftSkirt, this.rightSkirt,
+      this.leftFarTerrain, this.rightFarTerrain, this.leftSkirt, this.rightSkirt, this.water,
       this.leftEdge, this.rightEdge]) mesh.geometry.dispose();
     this.roadsideFeature.dispose();
   }
@@ -263,10 +265,12 @@ export class WorldChunk {
       const forestHue = 0.275 - slope * 0.055 + variation * 0.018;
       const fieldsHue = 0.205 - slope * 0.025 + variation * 0.025;
       const fieldsBlend = region.type === 'fields' ? region.blend : 0;
-      color.setHSL(MathUtils.lerp(forestHue, fieldsHue, fieldsBlend),
-        MathUtils.lerp(0.33 - slope * 0.08, 0.39 - slope * 0.05, fieldsBlend),
+      const coastBlend = region.type === 'coast' ? region.blend : 0;
+      const specialHue = MathUtils.lerp(fieldsHue, 0.165 - slope * 0.04 + variation * 0.018, coastBlend);
+      color.setHSL(MathUtils.lerp(forestHue, specialHue, Math.max(fieldsBlend, coastBlend)),
+        MathUtils.lerp(0.33 - slope * 0.08, 0.39 - slope * 0.05, fieldsBlend) * (1 - coastBlend * 0.22),
         MathUtils.lerp(0.23 + variation * 0.06, 0.31 + variation * 0.075, fieldsBlend)
-          + Math.max(-0.02, Math.min(0.02, height * 0.003)) - slope * 0.055);
+          + coastBlend * 0.015 + Math.max(-0.02, Math.min(0.02, height * 0.003)) - slope * 0.055);
       colors.setXYZ(i, color.r, color.g, color.b);
     }
     colors.needsUpdate = true;
@@ -287,6 +291,33 @@ export class WorldChunk {
     geometry.computeVertexNormals();
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
+  }
+
+  private updateWater(start: number): void {
+    const region = this.roadGenerator.regions.sample(start + CONFIG.road.chunkLength * 0.5);
+    if (region.type !== 'coast' || region.blend <= 0.015) {
+      this.water.visible = false;
+      return;
+    }
+    const positions = this.water.geometry.getAttribute('position') as BufferAttribute;
+    const row = 3;
+    const inner = MathUtils.lerp(CONFIG.world.farTerrainRadius - 4, 28, region.blend);
+    for (let longitudinal = 0; longitudinal <= CONFIG.road.chunkSegments; longitudinal++) {
+      const s = start + longitudinal / CONFIG.road.chunkSegments * CONFIG.road.chunkLength;
+      const sample = this.roadGenerator.sample(s, this.sampleA);
+      for (let cross = 0; cross < row; cross++) {
+        const lateral = region.waterSide * MathUtils.lerp(inner, CONFIG.world.farTerrainRadius + 120, cross / (row - 1));
+        positions.setXYZ(longitudinal * row + cross,
+          sample.position.x + sample.right.x * lateral, this.roadGenerator.getWaterLevel(s),
+          sample.position.z + sample.right.z * lateral);
+      }
+    }
+    positions.needsUpdate = true;
+    this.water.geometry.computeVertexNormals();
+    this.water.geometry.computeBoundingBox();
+    this.water.geometry.computeBoundingSphere();
+    this.water.visible = true;
+    this.water.renderOrder = -1;
   }
 
   private setRoadInstance(mesh: InstancedMesh, i: number, s: number, lateral: number, scale: Vector3): void {
@@ -310,7 +341,9 @@ export class WorldChunk {
     this.vegetation.update(this.index, start);
     const region = this.roadGenerator.regions.sample(start + CONFIG.road.chunkLength * 0.5);
     const fieldsBlend = region.type === 'fields' ? region.blend : 0;
-    const rockCount = Math.max(0, Math.round(CONFIG.world.rockDensity * this.objectScale * (1 - fieldsBlend * 0.65)));
+    const coastBlend = region.type === 'coast' ? region.blend : 0;
+    const rockCount = Math.max(0, Math.round(CONFIG.world.rockDensity * this.objectScale *
+      (1 - fieldsBlend * 0.65) * (1 + coastBlend * 0.8)));
     this.rocks.count = rockCount;
     for (let i = 0; i < rockCount; i++) {
       const s = start + hash01(this.roadGenerator.seed + 4, this.index, i * 3) * CONFIG.road.chunkLength;

@@ -25,6 +25,7 @@ import { runTransmissionProbe } from '../vehicle/Transmission';
 import { InfiniteWorld } from '../world/InfiniteWorld';
 import { Atmosphere } from '../world/Atmosphere';
 import { proceduralVegetationFactory } from '../world/ProceduralVegetationFactory';
+import { updateWaterTime } from '../world/WorldMaterials';
 import { CameraController } from './CameraController';
 import { createVehicleEnvironment } from './VehicleEnvironment';
 import { getNormalizedSpeedEffect, runSpeedEffectsProbe, SpeedStreakPass } from './SpeedEffects';
@@ -268,6 +269,7 @@ export class Game {
     this.renderer.toneMappingExposure = this.atmosphere.exposure;
     this.vehicle.updateLighting(this.atmosphere.getNightFactor(), this.settings);
     proceduralVegetationFactory.updateWind(time * 0.001);
+    updateWaterTime(time * 0.001);
     this.audio.update(this.vehicle.speed, !this.vehicle.onRoad, this.vehicle.rpm);
     const odometer = this.odometer.state;
     this.ui.update(this.vehicle.speed, this.autopilot.enabled, this.cruise.state, this.vehicle.gear, this.vehicle.rpm,
