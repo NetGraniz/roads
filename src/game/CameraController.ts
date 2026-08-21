@@ -9,7 +9,7 @@ import { getNormalizedSpeedEffect, getSpeedContribution } from './SpeedEffects';
 const MODES = [
   { distance: 8.2, pitch: 0.36, lookAhead: 8.5, lookHeight: 0.78 },
   { distance: 5.4, pitch: 0.31, lookAhead: 6.2, lookHeight: 0.72 },
-  { distance: -1.45, pitch: 0, lookAhead: 18, lookHeight: 0.55 }
+  { distance: 0, pitch: 0, lookAhead: 18, lookHeight: 0 }
 ] as const;
 
 export interface CameraDebugState {
@@ -156,7 +156,13 @@ export class CameraController {
     if (this.mode !== 2) this.updateOrbitState(dt, vehicle);
     this.calculateTargets(vehicle);
     const distance = this.camera.position.distanceTo(vehicle.renderPosition);
-    if (!this.initialized || distance > CONFIG.camera.teleportThreshold) {
+    if (this.mode === 2) {
+      // The hood view is a rigid vehicle-local mount. Chase damping, orbit,
+      // terrain correction and presentation offsets must not pull it into the cabin.
+      this.camera.position.copy(this.desiredPosition);
+      this.lookTarget.copy(this.desiredLook);
+      this.initialized = true;
+    } else if (!this.initialized || distance > CONFIG.camera.teleportThreshold) {
       this.camera.position.copy(this.desiredPosition);
       this.lookTarget.copy(this.desiredLook);
       this.initialized = true;
@@ -167,17 +173,23 @@ export class CameraController {
       this.lookTarget.lerp(this.desiredLook, 1 - Math.exp(-CONFIG.camera.lookDamping * dt));
     }
     const floor = this.road.terrainHeight(this.camera.position.x, this.camera.position.z) + CONFIG.camera.terrainClearance;
-    if (this.camera.position.y < floor) this.camera.position.y += (floor - this.camera.position.y) * (1 - Math.exp(-12 * dt));
-    if (this.bassCameraOffset > 0.0001) {
+    if (this.mode !== 2 && this.camera.position.y < floor) this.camera.position.y += (floor - this.camera.position.y) * (1 - Math.exp(-12 * dt));
+    if (this.mode !== 2 && this.bassCameraOffset > 0.0001) {
       this.bassDirection.copy(this.camera.position).sub(this.lookTarget);
       if (this.bassDirection.lengthSq() > 0.0001) {
         this.appliedBassOffset.copy(this.bassDirection.normalize()).multiplyScalar(this.bassCameraOffset);
         this.camera.position.add(this.appliedBassOffset);
       }
     }
-    this.updateCameraShake(vehicle);
-    this.appliedShakeOffset.copy(this.shakeOffset);
-    this.camera.position.add(this.appliedShakeOffset);
+    if (this.mode !== 2) {
+      this.updateCameraShake(vehicle);
+      this.appliedShakeOffset.copy(this.shakeOffset);
+      this.camera.position.add(this.appliedShakeOffset);
+    } else {
+      this.shakeOffset.set(0, 0, 0);
+      this.shakeAmplitude = 0;
+      this.shakeRotation = 0;
+    }
     this.camera.lookAt(this.lookTarget);
     this.camera.rotateZ(this.shakeRotation);
     const dynamicFov = this.settings ? this.settings.dynamicFov / 100 : 0;
@@ -254,12 +266,7 @@ export class CameraController {
     vehicle.getRenderForwardVector(this.vehicleForward);
     const vehiclePosition = vehicle.renderPosition;
     if (this.mode === 2) {
-      this.desiredPosition.copy(vehiclePosition)
-        .addScaledVector(this.vehicleForward, -mode.distance)
-        .setY(vehiclePosition.y + 1.22);
-      this.desiredLook.copy(vehiclePosition)
-        .addScaledVector(this.vehicleForward, mode.lookAhead)
-        .setY(vehiclePosition.y + mode.lookHeight);
+      vehicle.getHoodCameraPose(this.desiredPosition, this.desiredLook);
       return;
     }
     const orbitHeading = this.followYaw + this.orbitYaw;

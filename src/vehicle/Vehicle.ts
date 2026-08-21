@@ -20,6 +20,7 @@ export interface VehicleState {
 
 export class Vehicle implements VehicleState {
   readonly group = new Group();
+  readonly hoodCameraMount = new Object3D();
   readonly position = new Vector3();
   readonly renderPosition = new Vector3();
   readonly velocity = new Vector3();
@@ -39,6 +40,7 @@ export class Vehicle implements VehicleState {
   onRoad = true;
   lastSafeRoadDistance = 0;
   private readonly visualRoot = new Group();
+  private readonly hoodCameraLookTarget = new Object3D();
   private readonly vehicleModel = new VehicleModel();
   private readonly transmission = new Transmission();
   private readonly resetSample: RoadSample;
@@ -67,10 +69,17 @@ export class Vehicle implements VehicleState {
   private lastHeadlightDistance = -1;
 
   constructor(private readonly road: RoadGenerator) {
+    this.group.name = 'VehiclePhysicsRoot';
+    this.visualRoot.name = 'VehicleVisualRoot';
+    this.hoodCameraMount.name = 'HoodCameraMount';
+    this.hoodCameraLookTarget.name = 'HoodCameraLookTarget';
+    this.hoodCameraMount.position.set(0, 0.83, -0.72);
+    this.hoodCameraLookTarget.position.set(0, -0.02, -18);
+    this.hoodCameraMount.add(this.hoodCameraLookTarget);
     this.projection = road.createProjection();
     this.resetSample = road.createSample();
     this.group.add(this.visualRoot);
-    this.visualRoot.add(this.vehicleModel.group);
+    this.visualRoot.add(this.vehicleModel.group, this.hoodCameraMount);
     this.createHeadlights();
     this.reset(0);
     this.placeAtStartParking();
@@ -247,6 +256,11 @@ export class Vehicle implements VehicleState {
 
   getForwardVector(target: Vector3): Vector3 { return target.set(-Math.sin(this.heading), 0, -Math.cos(this.heading)); }
   getRenderForwardVector(target: Vector3): Vector3 { return target.set(-Math.sin(this.renderHeading), 0, -Math.cos(this.renderHeading)); }
+  getHoodCameraPose(position: Vector3, lookTarget: Vector3): void {
+    this.group.updateWorldMatrix(true, true);
+    this.hoodCameraMount.getWorldPosition(position);
+    this.hoodCameraLookTarget.getWorldPosition(lookTarget);
+  }
   getRightVector(target: Vector3): Vector3 { return target.set(Math.cos(this.heading), 0, -Math.sin(this.heading)); }
   getVisualTriangleCount(): number { return this.vehicleModel.triangleCount; }
   getBodyTriangleCount(): number { return this.vehicleModel.bodyTriangleCount; }
@@ -354,7 +368,6 @@ export class Vehicle implements VehicleState {
   }
 
   private updateFrontWheelSteering(steering: number): void {
-    this.vehicleModel.updateSteeringWheel(steering);
     if (Math.abs(steering) < 0.0001) {
       for (const pivot of this.vehicleModel.frontPivots) pivot.rotation.y = 0;
       return;

@@ -37,7 +37,6 @@ const brakeMaterial = new MeshStandardMaterial({ color: 0x555b5b, metalness: 0.7
 const caliperMaterial = new MeshStandardMaterial({ color: 0x8d291c, metalness: 0.2, roughness: 0.5 });
 const interiorMaterial = new MeshStandardMaterial({ color: 0x171514, roughness: 0.8 });
 const upholsteryMaterial = new MeshStandardMaterial({ color: 0x352d29, roughness: 0.72 });
-const gaugeMaterial = new MeshStandardMaterial({ color: 0x060707, metalness: 0.12, roughness: 0.35, emissive: 0x7ba6a2, emissiveIntensity: 0 });
 const glassMaterial = new MeshPhysicalMaterial({
   color: 0x20383d, metalness: 0, roughness: 0.1, transmission: 0.18,
   transparent: true, opacity: 0.62, clearcoat: 0.8, clearcoatRoughness: 0.08,
@@ -299,7 +298,6 @@ export class VehicleModel {
   private readonly interior = new Group();
   private readonly undercarriage = new Group();
   private readonly exhaustFlames: Group[] = [];
-  private readonly steeringWheel = new Group();
   private readonly originalMaterials = new Map<Mesh, Material | Material[]>();
   private backfireTime = 0;
   private backfireStrength = 0;
@@ -328,7 +326,6 @@ export class VehicleModel {
   setNightLighting(nightFactor: number, braking: number): void {
     headlightLensMaterial.emissiveIntensity = .25 + nightFactor * 4.2;
     tailLensMaterial.emissiveIntensity = .45 + nightFactor * 2.2 + braking * 3.5;
-    gaugeMaterial.emissiveIntensity = nightFactor * .85;
   }
 
   private buildBody(): void {
@@ -351,7 +348,7 @@ export class VehicleModel {
       addPanelGap(this.bodyShell, [new Vector3(sideX, 0.56, 1.34), new Vector3(sideX, 0.28, 1.38), new Vector3(sideX, -0.17, 1.37), new Vector3(sideX, -0.29, 1.3)]);
       this.exteriorTrim.add(curve([new Vector3(side * 1.024, 0.34, 0.77), new Vector3(side * 1.032, 0.34, 0.88)], 0.018, chromeMaterial, 8, 7));
     }
-    this.addHoodAndTrunkGaps();
+    this.addHoodGaps();
   }
 
   private buildPillars(side: number): void {
@@ -375,7 +372,7 @@ export class VehicleModel {
     this.bodyShell.add(mesh(cPillar, paintMaterial, side < 0 ? 'LeftCPillar' : 'RightCPillar'));
   }
 
-  private addHoodAndTrunkGaps(): void {
+  private addHoodGaps(): void {
     for (const side of [-1, 1]) {
       const hoodPoints: Vector3[] = [];
       for (let i = 0; i <= 12; i++) {
@@ -383,15 +380,8 @@ export class VehicleModel {
         hoodPoints.push(new Vector3(side * bodyWidthAt(z) * 0.69, bodyTopAt(z) + 0.028, z));
       }
       addPanelGap(this.bodyShell, hoodPoints);
-      const trunkPoints: Vector3[] = [];
-      for (let i = 0; i <= 9; i++) {
-        const z = MathUtils.lerp(1.66, 2.29, i / 9);
-        trunkPoints.push(new Vector3(side * bodyWidthAt(z) * 0.69, bodyTopAt(z) + 0.025, z));
-      }
-      addPanelGap(this.bodyShell, trunkPoints);
     }
     addPanelGap(this.bodyShell, [new Vector3(-0.68, 0.535, -2.27), new Vector3(0, 0.55, -2.3), new Vector3(0.68, 0.535, -2.27)]);
-    addPanelGap(this.bodyShell, [new Vector3(-0.66, 0.55, 2.28), new Vector3(0, 0.57, 2.31), new Vector3(0.66, 0.55, 2.28)]);
   }
 
   private buildExteriorTrim(): void {
@@ -528,18 +518,6 @@ export class VehicleModel {
   }
 
   private buildInterior(): void {
-    const dashboard = parametricGeometry(30, 10, (u, v, target) => {
-      const x = MathUtils.lerp(-0.68, 0.68, u);
-      target.set(x, 0.72 + 0.065 * (1 - x * x / 0.47), MathUtils.lerp(-0.55, -0.24, v));
-      return target;
-    });
-    this.interior.add(mesh(dashboard, interiorMaterial, 'Dashboard'));
-    for (const x of [-0.43, -0.25, 0.2]) {
-      const bezel = mesh(new TorusGeometry(x === 0.2 ? 0.055 : 0.075, 0.012, 8, 28), chromeMaterial);
-      bezel.position.set(x, 0.79, -0.565);
-      this.interior.add(bezel, circlePanel(x === 0.2 ? 0.047 : 0.065, gaugeMaterial, new Vector3(x, 0.79, -0.573), true));
-    }
-    this.buildSteeringWheel();
     this.addBucketSeat(-0.38, 0.02);
     this.addBucketSeat(0.38, 0.02);
     this.addRearBench();
@@ -591,23 +569,6 @@ export class VehicleModel {
     back.position.set(0, 0.7, 1.11);
     bench.add(cushion, back);
     this.interior.add(bench);
-  }
-
-  private buildSteeringWheel(): void {
-    this.steeringWheel.name = 'SteeringWheel';
-    const rim = mesh(new TorusGeometry(0.16, 0.022, 10, 36), trimMaterial);
-    const hub = mesh(new CylinderGeometry(0.045, 0.05, 0.06, 20), darkChromeMaterial);
-    hub.rotation.x = Math.PI / 2;
-    for (const angle of [-2.18, -0.96, Math.PI / 2]) {
-      const spoke = mesh(new CylinderGeometry(0.012, 0.016, 0.12, 8), darkChromeMaterial);
-      spoke.position.set(Math.cos(angle) * 0.075, Math.sin(angle) * 0.075, 0);
-      spoke.rotation.z = angle - Math.PI / 2;
-      this.steeringWheel.add(spoke);
-    }
-    this.steeringWheel.add(rim, hub);
-    this.steeringWheel.position.set(-0.38, 0.82, -0.48);
-    this.steeringWheel.rotation.x = -0.22;
-    this.interior.add(this.steeringWheel);
   }
 
   private buildWheels(): void {
@@ -740,10 +701,6 @@ export class VehicleModel {
       flame.scale.z *= 0.55 + envelope * 0.85;
     }
     if (!active) this.backfireStrength = 0;
-  }
-
-  updateSteeringWheel(steeringAngle: number): void {
-    this.steeringWheel.rotation.z = -steeringAngle * 2.4;
   }
 
   toggleWireframe(): boolean {
