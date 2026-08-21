@@ -241,7 +241,7 @@ export class Game {
     const worldStart = performance.now();
     this.world.update(this.vehicle.roadDistance);
     const worldElapsed = performance.now() - worldStart;
-    if (worldElapsed > .05) this.chunkGenerationMs = worldElapsed;
+    if (worldElapsed > .05) this.chunkGenerationMs = Math.max(worldElapsed, this.world.getLastChunkBuildMs());
     const bass = this.music.updateBass(frameDelta);
     Object.assign(this.lastBass, bass);
     this.cameraController.update(frameDelta, this.vehicle, bass);

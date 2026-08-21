@@ -49,6 +49,7 @@ export class InfiniteWorld {
   private prefetchHandle: number | null = null;
   private prefetchUsesIdleCallback = false;
   private prefetchToken = 0;
+  private lastChunkBuildMs = 0;
 
   constructor() {
     this.group.add(this.startArea.group, this.debugGroup);
@@ -83,9 +84,15 @@ export class InfiniteWorld {
     this.discardPrefetch();
     this.road.shiftOrigin(deltaZ);
     this.startArea.shiftOrigin(deltaZ);
-    // Logical indices do not change, but every render-space vertex and instance does.
-    this.update(roadDistance, true);
+    // Logical indices and geometry do not change. Move every active chunk in
+    // the same transaction instead of rebuilding the entire visible world in
+    // one frame. Pooled chunks reset their group transform when regenerated.
+    for (const chunk of this.activeChunks.values()) chunk.shiftOrigin(deltaZ);
+    this.lastRoadDistance = roadDistance;
+    this.updateLods(roadDistance);
   }
+
+  getLastChunkBuildMs(): number { return this.lastChunkBuildMs; }
 
   setQuality(profile: GraphicsProfile): void {
     this.discardPrefetch();
@@ -210,13 +217,11 @@ export class InfiniteWorld {
         chunk = this.takePrefetched(index);
         if (!chunk) {
           chunk = this.acquireChunk();
-          chunk.update(index, true);
+          this.buildChunk(chunk, index);
         }
         this.activeChunks.set(index, chunk);
         this.group.add(chunk.group);
-      } else if (force) {
-        chunk.update(index, true);
-      }
+      } else if (force) this.buildChunk(chunk, index);
     }
   }
 
@@ -258,18 +263,25 @@ export class InfiniteWorld {
     this.discardPrefetch();
     this.prefetchIndex = index;
     const token = ++this.prefetchToken;
-    const prepare = (): void => {
+    const prepare = (deadline?: IdleDeadline): void => {
+      // Never force a relatively expensive chunk rebuild into a busy frame.
+      // The previous timeout made this callback run every 450 ms even with no
+      // idle budget, which presented as a periodic vehicle/camera hitch.
+      if (deadline && deadline.timeRemaining() < 10) {
+        this.prefetchHandle = requestIdleCallback(prepare);
+        return;
+      }
       this.prefetchHandle = null;
       if (token !== this.prefetchToken || this.activeChunks.has(index)) return;
       const chunk = this.acquireChunk();
-      chunk.update(index, true);
+      this.buildChunk(chunk, index);
       chunk.group.visible = false;
       if (token === this.prefetchToken && !this.activeChunks.has(index)) this.prefetchedChunk = { index, chunk };
       else this.recycleChunk(chunk);
     };
     if (typeof requestIdleCallback === 'function') {
       this.prefetchUsesIdleCallback = true;
-      this.prefetchHandle = requestIdleCallback(prepare, { timeout: 450 });
+      this.prefetchHandle = requestIdleCallback(prepare);
     } else {
       this.prefetchUsesIdleCallback = false;
       this.prefetchHandle = window.setTimeout(prepare, 24);
@@ -304,6 +316,12 @@ export class InfiniteWorld {
     chunk.group.visible = false;
     if (this.pool.length < 2) this.pool.push(chunk);
     else chunk.dispose();
+  }
+
+  private buildChunk(chunk: WorldChunk, index: number): void {
+    const started = performance.now();
+    chunk.update(index, true);
+    this.lastChunkBuildMs = performance.now() - started;
   }
 
   private assertVehicleChunk(current: number): void {

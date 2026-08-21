@@ -118,8 +118,15 @@ export class WorldChunk {
     this.roadsideFeature.setLod(distanceInChunks);
   }
 
+  /** Move already-built render data during a floating-origin transaction. */
+  shiftOrigin(deltaZ: number): void { this.group.position.z += deltaZ; }
+
   update(index: number, force = false): void {
     if (!force && index === this.index) return;
+    // Newly generated geometry is already expressed in the road generator's
+    // current render coordinates, so discard any shift carried by a pooled
+    // chunk before writing it.
+    this.group.position.set(0, 0, 0);
     this.index = index;
     const start = index * CONFIG.road.chunkLength;
     this.updateRibbon(this.road.geometry, start, -CONFIG.road.width / 2, CONFIG.road.width / 2, 0.02);

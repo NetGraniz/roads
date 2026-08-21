@@ -35,6 +35,8 @@ export class CameraController {
   private inspectionStep = 0;
   private orbitYaw: number = 0;
   private orbitPitch: number = MODES[0].pitch;
+  private targetOrbitYaw: number = 0;
+  private targetOrbitPitch: number = MODES[0].pitch;
   private orbitDistance: number = MODES[0].distance;
   private targetOrbitDistance: number = MODES[0].distance;
   private orbitPointer: number | null = null;
@@ -55,7 +57,7 @@ export class CameraController {
     this.mode = (this.mode + 1) % MODES.length;
     if (this.mode !== 2) {
       this.targetOrbitDistance = MODES[this.mode].distance;
-      this.orbitPitch = MODES[this.mode].pitch;
+      this.targetOrbitPitch = MODES[this.mode].pitch;
     }
     if (vehicle) this.snapTo(vehicle);
   }
@@ -65,7 +67,8 @@ export class CameraController {
     if (!import.meta.env.DEV) return;
     this.inspectionStep = (this.inspectionStep + 1) % 3;
     this.inspectionMode = this.inspectionStep !== 0;
-    this.orbitYaw = this.inspectionStep * Math.PI * 0.5;
+    this.targetOrbitYaw = this.inspectionStep * Math.PI * 0.5;
+    this.orbitYaw = this.targetOrbitYaw;
     this.mode = 0;
     this.targetOrbitDistance = MODES[0].distance;
     this.lastUserCameraInputTime = performance.now() * 0.001;
@@ -89,9 +92,9 @@ export class CameraController {
       if (event.pointerId !== this.orbitPointer) return;
       const dx = event.clientX - this.pointerX;
       const dy = event.clientY - this.pointerY;
-      this.orbitYaw = this.wrapAngle(this.orbitYaw - dx * 0.006);
-      this.orbitPitch = MathUtils.clamp(
-        this.orbitPitch - dy * 0.004,
+      this.targetOrbitYaw = this.wrapAngle(this.targetOrbitYaw - dx * 0.006);
+      this.targetOrbitPitch = MathUtils.clamp(
+        this.targetOrbitPitch - dy * 0.004,
         CONFIG.camera.orbitMinPitch,
         CONFIG.camera.orbitMaxPitch
       );
@@ -170,6 +173,8 @@ export class CameraController {
     this.appliedBassOffset.set(0, 0, 0);
     this.followYaw = vehicle.renderHeading;
     this.orbitDistance = this.targetOrbitDistance;
+    this.orbitYaw = this.targetOrbitYaw;
+    this.orbitPitch = this.targetOrbitPitch;
     this.calculateTargets(vehicle);
     this.camera.position.copy(this.desiredPosition);
     this.lookTarget.copy(this.desiredLook);
@@ -246,8 +251,13 @@ export class CameraController {
       Math.abs(vehicle.speed) > 1.5 && secondsSinceInput > CONFIG.camera.orbitAutoCenterDelay;
     if (mayCenter) {
       const alpha = 1 - Math.exp(-CONFIG.camera.orbitAutoCenterDamping * dt);
-      this.orbitYaw = this.wrapAngle(this.orbitYaw + this.wrapAngle(-this.orbitYaw) * alpha);
+      this.targetOrbitYaw = this.wrapAngle(this.targetOrbitYaw + this.wrapAngle(-this.targetOrbitYaw) * alpha);
     }
+    // Pointer events arrive in uneven packets. Keep input responsive but make
+    // render orientation continuous instead of applying each packet directly.
+    const orbitAlpha = 1 - Math.exp(-18 * dt);
+    this.orbitYaw = this.wrapAngle(this.orbitYaw + this.wrapAngle(this.targetOrbitYaw - this.orbitYaw) * orbitAlpha);
+    this.orbitPitch = MathUtils.lerp(this.orbitPitch, this.targetOrbitPitch, orbitAlpha);
   }
 
   private updateFollowYaw(dt: number, vehicleYaw: number): void {

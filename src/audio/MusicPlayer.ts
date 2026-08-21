@@ -50,6 +50,7 @@ export class MusicPlayer {
   private seeking = false;
   private seekPointerId: number | null = null;
   private pendingSeekSeconds = 0;
+  private seekCommitFrame: number | null = null;
   private audioContext: AudioContext | null = null;
   private source: MediaElementAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
@@ -128,22 +129,15 @@ export class MusicPlayer {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       this.seekPointerId = event.pointerId;
       this.seeking = true;
-      // Seek before pointer capture. Some Chromium/Windows combinations can
-      // reject capture for a native range input; seeking must still work.
-      this.seekFromPointer(event);
-      try { this.progress.setPointerCapture(event.pointerId); } catch { /* click fallback remains active */ }
-    });
-    this.progress.addEventListener('pointermove', (event) => {
-      if (event.pointerId !== this.seekPointerId) return;
-      event.preventDefault();
-      this.seekFromPointer(event);
+      this.previewSeek();
     });
     this.progress.addEventListener('pointerup', (event) => {
       if (event.pointerId !== this.seekPointerId) return;
-      event.preventDefault();
-      this.seekFromPointer(event);
       this.seekPointerId = null;
-      this.commitSeek();
+      // Chromium updates a native range's value after pointerup in some input
+      // paths. Commit on the next animation frame so we always read the final
+      // native value and never re-seek from a synthetic click coordinate.
+      this.scheduleSeekCommit();
     });
     this.progress.addEventListener('pointercancel', (event) => {
       if (event.pointerId !== this.seekPointerId) return;
@@ -151,17 +145,11 @@ export class MusicPlayer {
       this.seeking = false;
       this.renderTimeline();
     });
-    // Native range event ordering differs between mouse, pen and touch. This
-    // trusted click fallback makes a paused track seek even if capture or the
-    // native input/change pair was swallowed by the browser.
-    this.progress.addEventListener('click', (event) => {
-      if (this.seekPointerId !== null) return;
-      this.seeking = true;
-      this.seekFromPointer(event);
-      this.commitSeek();
+    this.progress.addEventListener('input', () => this.previewSeek());
+    this.progress.addEventListener('change', () => {
+      this.previewSeek();
+      this.scheduleSeekCommit();
     });
-    this.progress.addEventListener('input', () => { if (this.seekPointerId === null) this.previewSeek(); });
-    this.progress.addEventListener('change', () => { if (this.seekPointerId === null) this.commitSeek(); });
     this.volume.addEventListener('input', () => {
       this.musicVolume = Number(this.volume.value);
       if (this.musicGain) this.musicGain.gain.value = this.musicVolume;
@@ -225,6 +213,11 @@ export class MusicPlayer {
 
   private selectTrack(index: number, play: boolean, restore = false): void {
     if (this.tracks.length === 0) return;
+    if (this.seekCommitFrame !== null) {
+      cancelAnimationFrame(this.seekCommitFrame);
+      this.seekCommitFrame = null;
+    }
+    this.seekPointerId = null;
     this.currentIndex = (index + this.tracks.length) % this.tracks.length;
     const track = this.tracks[this.currentIndex];
     this.title.textContent = track.title;
@@ -394,19 +387,16 @@ export class MusicPlayer {
     if (!Number.isFinite(duration) || duration <= 0) return;
     this.seeking = true;
     this.pendingSeekSeconds = Number(this.progress.value) / 1000 * duration;
-    // Apply the native range value immediately. On Chromium a click can emit
-    // pointerup before input/change; committing from pointerup used the stale
-    // zero value and restarted the track.
-    this.audio.currentTime = this.pendingSeekSeconds;
     this.elapsed.textContent = this.formatTime(this.pendingSeekSeconds);
   }
 
-  private seekFromPointer(event: PointerEvent): void {
-    const rect = this.progress.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    this.progress.value = String(Math.round(ratio * 1000));
-    this.previewSeek();
+  private scheduleSeekCommit(): void {
+    if (this.seekCommitFrame !== null) cancelAnimationFrame(this.seekCommitFrame);
+    this.seekCommitFrame = requestAnimationFrame(() => {
+      this.seekCommitFrame = null;
+      this.previewSeek();
+      this.commitSeek();
+    });
   }
 
   private commitSeek(): void {
