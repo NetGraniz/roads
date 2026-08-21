@@ -16,7 +16,7 @@ const sections: readonly [string, readonly RangeSpec[]][] = [
     { key: 'objectDensity', label: 'Rock / Object Density', min: 0, max: 300, step: 10, suffix: '%', heavy: true }
   ]],
   ['VEGETATION', [
-    { key: 'treeNearDistance', label: 'Tree Near Detail', min: 50, max: 180, step: 5, suffix: ' m', heavy: true },
+    { key: 'treeNearDistance', label: 'Tree Near Detail', min: 80, max: 180, step: 5, suffix: ' m', heavy: true },
     { key: 'treeMidDistance', label: 'Tree Mid Detail', min: 120, max: 450, step: 10, suffix: ' m', heavy: true },
     { key: 'treeFarDistance', label: 'Tree Far Distance', min: 300, max: 900, step: 25, suffix: ' m', heavy: true },
     { key: 'bushDistance', label: 'Bush Distance', min: 60, max: 300, step: 10, suffix: ' m', heavy: true },
@@ -114,6 +114,7 @@ export class GraphicsMenu {
     const label = document.createElement('label'); label.className = 'graphics-control';
     label.innerHTML = `<span>${spec.label}<output></output></span><input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}">`;
     const input = label.querySelector('input') as HTMLInputElement; const output = label.querySelector('output') as HTMLOutputElement;
+    input.setAttribute('aria-label', spec.label);
     input.dataset.key = spec.key; input.value = String(this.settings[spec.key]);
     const render = (): void => { output.value = `${input.value}${spec.suffix ?? ''}`; }; render();
     input.addEventListener('input', () => { (this.settings as unknown as Record<string, unknown>)[spec.key] = Number(input.value); render(); this.changed(Boolean(spec.heavy)); });

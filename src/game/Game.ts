@@ -27,6 +27,7 @@ import { Atmosphere } from '../world/Atmosphere';
 import { proceduralVegetationFactory } from '../world/ProceduralVegetationFactory';
 import { CameraController } from './CameraController';
 import { createVehicleEnvironment } from './VehicleEnvironment';
+import { getNormalizedSpeedEffect, runSpeedEffectsProbe, SpeedStreakPass } from './SpeedEffects';
 
 export class Game {
   private readonly scene = new Scene();
@@ -50,6 +51,7 @@ export class Game {
   private readonly bloomPass = new UnrealBloomPass(new Vector2(innerWidth, innerHeight), .22, .35, .87);
   private readonly ssaoPass = new SSAOPass(this.scene, this.camera, innerWidth, innerHeight);
   private readonly fxaaPass = new ShaderPass(FXAAShader);
+  private readonly speedStreakPass = new SpeedStreakPass();
   private readonly autopilotControl: VehicleControls = { throttle: 0, brake: 0, steering: 0 };
   private readonly debugInspection = import.meta.env.DEV && new URLSearchParams(location.search).has('debugDistance');
   private readonly stabilityDiagnostics = new URLSearchParams(location.search).has('stabilityTest');
@@ -66,7 +68,11 @@ export class Game {
   private chunkGenerationMs = 0;
   private maxFrameTimeMs = 0;
   private lastMaxFrameTimeMs = 0;
-  private readonly lastBass: BassAnalysis = { energy: 0, rollingAverage: 0, threshold: .055, hit: false, hitStrength: 0, playing: false, reset: false };
+  private readonly lastBass: BassAnalysis = {
+    energy: 0, fastEnergy: 0, slowEnergy: 0, rollingAverage: 0, threshold: .04,
+    hit: false, hitStrength: 0, cooldown: 0, secondsSinceHit: 0,
+    audioContextState: 'unavailable', playing: false, reset: false
+  };
 
   constructor(root: HTMLElement) {
     const query = new URLSearchParams(location.search);
@@ -105,6 +111,7 @@ export class Game {
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.ssaoPass);
     this.composer.addPass(this.bloomPass);
+    this.composer.addPass(this.speedStreakPass);
     this.composer.addPass(this.fxaaPass);
     this.cameraController.bindOrbitControls(this.renderer.domElement);
     this.applyGraphics(this.settings, true);
@@ -119,6 +126,10 @@ export class Game {
       this.world.update(this.vehicle.roadDistance, true);
       this.renderer.domElement.dataset.streamingProbe = passed ? 'passed' : 'failed';
       this.renderer.domElement.dataset.streamingProbeFailure = this.world.getLastProbeFailure();
+      const chunkLeak = this.world.runChunkLeakProbe();
+      this.world.update(this.vehicle.roadDistance, true);
+      this.renderer.domElement.dataset.chunkLeakProbe = chunkLeak.passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.chunkLeakResults = JSON.stringify(chunkLeak);
       this.renderer.domElement.dataset.frameRateProbe = this.runFrameRateProbe() ? 'passed' : 'failed';
       this.renderer.domElement.dataset.cameraProbe = this.cameraController.runStabilityProbe() ? 'passed' : 'failed';
       const roadGroundGap = this.world.road.getMaximumRoadGroundGap();
@@ -138,6 +149,9 @@ export class Game {
       this.renderer.domElement.dataset.odometerProbe = odometerProbe.passed ? 'passed' : 'failed';
       this.renderer.domElement.dataset.odometerResults = JSON.stringify(odometerProbe);
       this.renderer.domElement.dataset.densityStabilityProbe = this.world.runDensityStabilityProbe() ? 'passed' : 'failed';
+      const speedEffectsProbe = runSpeedEffectsProbe();
+      this.renderer.domElement.dataset.speedEffectsProbe = speedEffectsProbe.passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.speedEffectsResults = JSON.stringify(speedEffectsProbe);
     }
     addEventListener('resize', this.onResize);
     addEventListener('pagehide', () => this.odometer.flush());
@@ -258,8 +272,9 @@ export class Game {
     const odometer = this.odometer.state;
     this.ui.update(this.vehicle.speed, this.autopilot.enabled, this.cruise.state, this.vehicle.gear, this.vehicle.rpm,
       odometer.tripMeters, odometer.totalMeters);
-    const speedEffect = Math.max(0, Math.min(1, (Math.abs(this.vehicle.speed) - 100 / 3.6) / (375 / 3.6 - 100 / 3.6)));
-    this.ui.setSpeedStreaks(speedEffect * this.settings.speedStreaks / 100 * this.settings.speedEffectsMaster / 100);
+    const speedEffect = getNormalizedSpeedEffect(this.vehicle.speed);
+    this.speedStreakPass.update(frameDelta, speedEffect, this.settings.speedStreaks,
+      this.settings.speedEffectsMaster, this.camera.aspect);
     this.updateDiagnostics(frameDelta);
     this.renderer.info.reset();
     this.composer.render(frameDelta);
@@ -310,13 +325,34 @@ export class Game {
     this.lastMaxFrameTimeMs = this.maxFrameTimeMs;
     this.maxFrameTimeMs = 0;
     const cameraState = this.cameraController.getDebugState();
+    const streakState = this.speedStreakPass.getDebugState();
     this.renderer.domElement.dataset.fps = this.smoothedFps.toFixed(1);
     this.renderer.domElement.dataset.frameTime = (1000 / Math.max(1, this.smoothedFps)).toFixed(2);
     this.renderer.domElement.dataset.maxFrameTime = this.lastMaxFrameTimeMs.toFixed(2);
     this.renderer.domElement.dataset.physicsFps = this.physicsFps.toFixed(1);
     this.renderer.domElement.dataset.bassEnergy = this.lastBass.energy.toFixed(4);
+    this.renderer.domElement.dataset.bassFastEnergy = this.lastBass.fastEnergy.toFixed(4);
+    this.renderer.domElement.dataset.bassSlowEnergy = this.lastBass.slowEnergy.toFixed(4);
+    this.renderer.domElement.dataset.bassAverage = this.lastBass.rollingAverage.toFixed(4);
+    this.renderer.domElement.dataset.bassThreshold = this.lastBass.threshold.toFixed(4);
     this.renderer.domElement.dataset.bassHit = this.lastBass.hit ? 'true' : 'false';
+    this.renderer.domElement.dataset.bassCooldown = this.lastBass.cooldown.toFixed(3);
+    this.renderer.domElement.dataset.bassSecondsSinceHit = this.lastBass.secondsSinceHit.toFixed(3);
+    this.renderer.domElement.dataset.bassPulseStrength = cameraState.bassPulseStrength.toFixed(4);
     this.renderer.domElement.dataset.bassCameraOffset = cameraState.bassCameraOffset.toFixed(4);
+    this.renderer.domElement.dataset.audioContextState = this.lastBass.audioContextState;
+    this.renderer.domElement.dataset.speedEffect = cameraState.speedEffect.toFixed(4);
+    this.renderer.domElement.dataset.speedEffectsMaster = cameraState.speedMaster.toFixed(4);
+    this.renderer.domElement.dataset.baseFov = cameraState.baseFov.toFixed(3);
+    this.renderer.domElement.dataset.targetFov = cameraState.targetFov.toFixed(3);
+    this.renderer.domElement.dataset.currentFov = this.camera.fov.toFixed(3);
+    this.renderer.domElement.dataset.speedFovOffset = cameraState.speedFovOffset.toFixed(3);
+    this.renderer.domElement.dataset.shakeAmplitude = cameraState.shakeAmplitude.toFixed(5);
+    this.renderer.domElement.dataset.shakeRotation = cameraState.shakeRotation.toFixed(6);
+    this.renderer.domElement.dataset.speedLagOffset = cameraState.speedCameraOffset.toFixed(4);
+    this.renderer.domElement.dataset.streakIntensity = streakState.intensity.toFixed(4);
+    this.renderer.domElement.dataset.streakAnimationTime = streakState.animationTime.toFixed(3);
+    this.renderer.domElement.dataset.streakEnabled = streakState.enabled ? 'true' : 'false';
     // A full world traversal and vegetation fingerprint every 250 ms caused
     // periodic main-thread stalls during normal driving. Keep the expensive
     // diagnostics exclusively for visible debug modes and automated probes.
@@ -354,6 +390,15 @@ export class Game {
     this.renderer.domElement.dataset.shadowBounds = shadowState.bounds;
     this.renderer.domElement.dataset.worldInvariantFailures = this.worldInvariantFailures.toString();
     this.renderer.domElement.dataset.pooledChunks = stats.pooledChunks.toString();
+    this.renderer.domElement.dataset.sceneObjects = stats.sceneObjects.toString();
+    this.renderer.domElement.dataset.oldestActiveChunk = stats.oldestActiveChunk.toString();
+    this.renderer.domElement.dataset.newestActiveChunk = stats.newestActiveChunk.toString();
+    this.renderer.domElement.dataset.expectedActiveChunks = stats.expectedActiveChunks.toString();
+    // Road, terrain and vegetation are owned by the same WorldChunk lifecycle.
+    // Separate labels make this invariant explicit in automated diagnostics.
+    this.renderer.domElement.dataset.activeRoadChunks = stats.chunks.toString();
+    this.renderer.domElement.dataset.activeTerrainChunks = stats.chunks.toString();
+    this.renderer.domElement.dataset.activeVegetationChunks = stats.chunks.toString();
     this.renderer.domElement.dataset.drawCalls = this.renderer.info.render.calls.toString();
     this.renderer.domElement.dataset.renderTriangles = this.renderer.info.render.triangles.toString();
     this.renderer.domElement.dataset.fps = this.smoothedFps.toFixed(1);
@@ -373,9 +418,15 @@ export class Game {
     this.renderer.domElement.dataset.drawDistance = String(this.settings.drawDistance);
     this.renderer.domElement.dataset.shadowResolution = String(this.settings.shadowResolution);
     this.renderer.domElement.dataset.bassEnergy = this.lastBass.energy.toFixed(4);
+    this.renderer.domElement.dataset.bassFastEnergy = this.lastBass.fastEnergy.toFixed(4);
+    this.renderer.domElement.dataset.bassSlowEnergy = this.lastBass.slowEnergy.toFixed(4);
     this.renderer.domElement.dataset.bassAverage = this.lastBass.rollingAverage.toFixed(4);
     this.renderer.domElement.dataset.bassThreshold = this.lastBass.threshold.toFixed(4);
     this.renderer.domElement.dataset.bassHit = this.lastBass.hit ? 'true' : 'false';
+    this.renderer.domElement.dataset.bassCooldown = this.lastBass.cooldown.toFixed(3);
+    this.renderer.domElement.dataset.bassSecondsSinceHit = this.lastBass.secondsSinceHit.toFixed(3);
+    this.renderer.domElement.dataset.bassPulseStrength = cameraState.bassPulseStrength.toFixed(4);
+    this.renderer.domElement.dataset.audioContextState = this.lastBass.audioContextState;
     this.renderer.domElement.dataset.bassCameraOffset = cameraState.bassCameraOffset.toFixed(4);
     if (!this.debugEnabled && !this.vegetationDebugEnabled) return;
     if (this.vegetationDebugEnabled) {
@@ -399,7 +450,8 @@ export class Game {
       `ROAD ${this.vehicle.roadDistance.toFixed(1)}  CHUNK ${this.vehicle.currentChunkIndex}`,
       `LATERAL ${this.vehicle.lateralDistance.toFixed(2)}  HEADING ${this.vehicle.heading.toFixed(3)}`,
       `STEER ${(this.vehicle.steeringAngle * 180 / Math.PI).toFixed(1)}°  YAW RATE ${this.vehicle.yawRate.toFixed(3)}`,
-      `ACTIVE ${stats.activeStart}..${stats.activeEnd} (${stats.chunks})  POOL ${stats.pooledChunks}`,
+      `ACTIVE ROAD/TERRAIN/VEGETATION ${stats.chunks}/${stats.chunks}/${stats.chunks}`,
+      `RANGE ${stats.oldestActiveChunk}..${stats.newestActiveChunk}  EXPECTED ${stats.activeStart}..${stats.activeEnd} (${stats.expectedActiveChunks})  POOL ${stats.pooledChunks}`,
       `ORIGIN Z ${stats.originOffsetZ.toFixed(1)}  VEGETATION ${stats.vegetationInstances}`,
       `ROADSIDE FEATURES ${stats.roadsideFeatures}`,
       `CRUISE ${this.cruise.enabled ? 'ON' : 'OFF'}  TARGET ${this.cruise.targetKph} km/h  ${this.cruise.accelerating ? 'BOOST' : ''}`,
@@ -409,10 +461,16 @@ export class Game {
       `SUN ${shadowState.sun.x.toFixed(1)}, ${shadowState.sun.y.toFixed(1)}, ${shadowState.sun.z.toFixed(1)}  TARGET ${shadowState.target.x.toFixed(1)}, ${shadowState.target.y.toFixed(1)}, ${shadowState.target.z.toFixed(1)}`,
       `SHADOW ${shadowState.bounds}  INSPECT ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)  WIREFRAME F6`,
       `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`,
-      `GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}`,
+      `SCENE OBJECTS ${stats.sceneObjects}  GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}`,
       `RENDER ${(this.settings.renderScale*100).toFixed(0)}%  DRAW ${this.settings.drawDistance}m  SHADOW ${this.settings.shadowResolution}`,
       `BASS E ${this.lastBass.energy.toFixed(3)}  AVG ${this.lastBass.rollingAverage.toFixed(3)}  THR ${this.lastBass.threshold.toFixed(3)}  HIT ${this.lastBass.hit?'YES':'NO'}`,
-      `BASS CAMERA ${cameraState.bassCameraOffset.toFixed(3)}m  SPEED OFFSET ${cameraState.speedCameraOffset.toFixed(3)}m`,
+      `BASS FAST ${this.lastBass.fastEnergy.toFixed(3)}  SLOW ${this.lastBass.slowEnergy.toFixed(3)}  COOLDOWN ${this.lastBass.cooldown.toFixed(2)}s  AUDIO ${this.lastBass.audioContextState}`,
+      `BASS PULSE ${cameraState.bassPulseStrength.toFixed(3)}  CAMERA ${cameraState.bassCameraOffset.toFixed(3)}m  SPEED OFFSET ${cameraState.speedCameraOffset.toFixed(3)}m`,
+      `SPEED FX ${mpsToKmh(this.vehicle.speed).toFixed(1)} km/h  NORMALIZED ${cameraState.speedEffect.toFixed(3)}  MASTER ${(cameraState.speedMaster*100).toFixed(0)}%`,
+      `FOV BASE ${cameraState.baseFov.toFixed(1)}°  TARGET ${cameraState.targetFov.toFixed(2)}°  CURRENT ${this.camera.fov.toFixed(2)}°  OFFSET ${cameraState.speedFovOffset.toFixed(2)}°  SET ${this.settings.dynamicFov}%`,
+      `SHAKE SET ${this.settings.cameraShake}%  AMPLITUDE ${(cameraState.shakeAmplitude*100).toFixed(2)}cm  ROT ${(cameraState.shakeRotation*180/Math.PI).toFixed(3)}°`,
+      `LAG SET ${this.settings.highSpeedCameraLag}%  OFFSET ${cameraState.speedCameraOffset.toFixed(3)}m`,
+      `STREAK SET ${this.settings.speedStreaks}%  INTENSITY ${streakState.intensity.toFixed(3)}  TIME ${streakState.animationTime.toFixed(2)}s  ${streakState.enabled?'ON':'OFF'}`,
       `CAR ${this.vehicle.getVisualTriangleCount()} TRIANGLES`
     ].join('\n'));
   }

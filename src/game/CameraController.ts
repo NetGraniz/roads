@@ -1,9 +1,10 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
-import { CONFIG, VEHICLE_CONFIG } from '../config/gameConfig';
+import { CONFIG } from '../config/gameConfig';
 import type { GraphicsSettings } from '../config/GraphicsSettings';
 import type { BassAnalysis } from '../audio/MusicPlayer';
 import type { Vehicle } from '../vehicle/Vehicle';
 import type { RoadGenerator } from '../world/RoadGenerator';
+import { getNormalizedSpeedEffect, getSpeedContribution } from './SpeedEffects';
 
 const MODES = [
   { distance: 8.2, pitch: 0.36, lookAhead: 8.5, lookHeight: 0.78 },
@@ -18,7 +19,15 @@ export interface CameraDebugState {
   isUserOrbiting: boolean;
   autoCenterEnabled: boolean;
   bassCameraOffset: number;
+  bassPulseStrength: number;
   speedCameraOffset: number;
+  speedEffect: number;
+  speedMaster: number;
+  baseFov: number;
+  targetFov: number;
+  speedFovOffset: number;
+  shakeAmplitude: number;
+  shakeRotation: number;
 }
 
 export class CameraController {
@@ -29,6 +38,8 @@ export class CameraController {
   private readonly vehicleForward = new Vector3();
   private readonly appliedBassOffset = new Vector3();
   private readonly bassDirection = new Vector3();
+  private readonly appliedShakeOffset = new Vector3();
+  private readonly shakeOffset = new Vector3();
   private followYaw = 0;
   private initialized = false;
   private inspectionMode = false;
@@ -48,7 +59,14 @@ export class CameraController {
   private settings: GraphicsSettings | null = null;
   private bassCameraOffset = 0;
   private bassPulseStrength = 0;
+  private bassHitLatched = false;
   private speedCameraOffset = 0;
+  private speedEffect = 0;
+  private speedMaster = 0;
+  private targetFov: number = CONFIG.camera.baseFov;
+  private speedFovOffset = 0;
+  private shakeAmplitude = 0;
+  private shakeRotation = 0;
   private elapsed = 0;
 
   constructor(readonly camera: PerspectiveCamera, private readonly road: RoadGenerator) {}
@@ -131,20 +149,19 @@ export class CameraController {
     // normal damped chase camera. This prevents the pulse from accumulating.
     this.camera.position.sub(this.appliedBassOffset);
     this.appliedBassOffset.set(0, 0, 0);
+    this.camera.position.sub(this.appliedShakeOffset);
+    this.appliedShakeOffset.set(0, 0, 0);
     this.updateEffectLayers(dt, vehicle, bass);
     this.updateFollowYaw(dt, vehicle.renderHeading);
     if (this.mode !== 2) this.updateOrbitState(dt, vehicle);
     this.calculateTargets(vehicle);
-    const shake = this.getCameraShake(vehicle);
-    this.desiredPosition.x += shake.x;
-    this.desiredPosition.y += shake.y;
     const distance = this.camera.position.distanceTo(vehicle.renderPosition);
     if (!this.initialized || distance > CONFIG.camera.teleportThreshold) {
       this.camera.position.copy(this.desiredPosition);
       this.lookTarget.copy(this.desiredLook);
       this.initialized = true;
     } else {
-      const lag = this.settings ? this.settings.highSpeedCameraLag / 100 * this.getSpeedEffect(vehicle) : 0;
+      const lag = this.settings ? this.settings.highSpeedCameraLag / 100 * this.speedMaster * this.speedEffect : 0;
       const positionDamping = MathUtils.lerp(CONFIG.camera.positionDamping, 3.8, lag);
       this.camera.position.lerp(this.desiredPosition, 1 - Math.exp(-positionDamping * dt));
       this.lookTarget.lerp(this.desiredLook, 1 - Math.exp(-CONFIG.camera.lookDamping * dt));
@@ -158,19 +175,26 @@ export class CameraController {
         this.camera.position.add(this.appliedBassOffset);
       }
     }
+    this.updateCameraShake(vehicle);
+    this.appliedShakeOffset.copy(this.shakeOffset);
+    this.camera.position.add(this.appliedShakeOffset);
     this.camera.lookAt(this.lookTarget);
-    const speedEffect = this.getSpeedEffect(vehicle);
-    const dynamicFov = this.settings ? this.settings.dynamicFov / 100 * this.settings.speedEffectsMaster / 100 : 1;
+    this.camera.rotateZ(this.shakeRotation);
+    const dynamicFov = this.settings ? this.settings.dynamicFov / 100 : 0;
     const bassFov = this.settings?.bassReactiveCamera
       ? this.bassPulseStrength * 2 * this.settings.bassFovEffect / 100 : 0;
-    const targetFov = CONFIG.camera.baseFov + CONFIG.camera.speedFovBonus * speedEffect * dynamicFov + bassFov;
-    this.camera.fov = MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-3.5 * dt));
+    this.speedFovOffset = CONFIG.camera.speedFovBonus *
+      getSpeedContribution(this.speedEffect, dynamicFov * 100, this.speedMaster * 100);
+    this.targetFov = CONFIG.camera.baseFov + this.speedFovOffset + bassFov;
+    this.camera.fov = MathUtils.lerp(this.camera.fov, this.targetFov, 1 - Math.exp(-3.5 * dt));
     this.camera.updateProjectionMatrix();
   }
 
   snapTo(vehicle: Vehicle): void {
     this.camera.position.sub(this.appliedBassOffset);
     this.appliedBassOffset.set(0, 0, 0);
+    this.camera.position.sub(this.appliedShakeOffset);
+    this.appliedShakeOffset.set(0, 0, 0);
     this.followYaw = vehicle.renderHeading;
     this.orbitDistance = this.targetOrbitDistance;
     this.orbitYaw = this.targetOrbitYaw;
@@ -199,7 +223,15 @@ export class CameraController {
       isUserOrbiting: this.isUserOrbiting,
       autoCenterEnabled: this.autoCenterEnabled,
       bassCameraOffset: this.bassCameraOffset,
-      speedCameraOffset: this.speedCameraOffset
+      bassPulseStrength: this.bassPulseStrength,
+      speedCameraOffset: this.speedCameraOffset,
+      speedEffect: this.speedEffect,
+      speedMaster: this.speedMaster,
+      baseFov: CONFIG.camera.baseFov,
+      targetFov: this.targetFov,
+      speedFovOffset: this.speedFovOffset,
+      shakeAmplitude: this.shakeAmplitude,
+      shakeRotation: this.shakeRotation
     };
   }
 
@@ -271,17 +303,19 @@ export class CameraController {
   }
 
   private updateEffectLayers(dt: number, vehicle: Vehicle, bass?: BassAnalysis): void {
-    const speedEffect = this.getSpeedEffect(vehicle);
-    const master = (this.settings?.speedEffectsMaster ?? 100) / 100;
+    this.speedEffect = getNormalizedSpeedEffect(vehicle.speed);
+    this.speedMaster = (this.settings?.speedEffectsMaster ?? 0) / 100;
     const lagStrength = (this.settings?.highSpeedCameraLag ?? 0) / 100;
-    const targetSpeedOffset = speedEffect * master * lagStrength * 0.9;
+    const targetSpeedOffset = getSpeedContribution(this.speedEffect, lagStrength * 100, this.speedMaster * 100) * 0.9;
     this.speedCameraOffset = MathUtils.lerp(this.speedCameraOffset, targetSpeedOffset, 1 - Math.exp(-3 * dt));
 
-    if (bass?.reset) { this.bassCameraOffset = 0; this.bassPulseStrength = 0; }
-    if (this.settings?.bassReactiveCamera && bass?.playing && bass.hit) {
+    if (bass?.reset) { this.bassCameraOffset = 0; this.bassPulseStrength = 0; this.bassHitLatched = false; }
+    if (this.settings?.bassReactiveCamera && bass?.playing && bass.hit && !this.bassHitLatched) {
       const strength = this.settings.bassEffectStrength / 100;
-      this.bassPulseStrength = Math.max(this.bassPulseStrength, MathUtils.clamp(bass.hitStrength * strength, 0, 1));
+      const impulse = MathUtils.clamp(bass.hitStrength * strength, 0, 1);
+      this.bassPulseStrength = MathUtils.clamp(Math.max(this.bassPulseStrength, impulse) + impulse * 0.2, 0, 1);
     }
+    this.bassHitLatched = Boolean(bass?.hit);
     // Bass distance is deliberately obvious at 100% strength. The detector
     // still gates this to real transients, so quiet passages remain stable.
     const attackTarget = this.bassPulseStrength * 3.2;
@@ -297,14 +331,18 @@ export class CameraController {
     if (!this.settings?.bassReactiveCamera || !bass?.playing) this.bassCameraOffset *= Math.exp(-9 * dt);
   }
 
-  private getSpeedEffect(vehicle: Vehicle): number {
-    return MathUtils.smoothstep(Math.abs(vehicle.speed), 100 / 3.6, VEHICLE_CONFIG.maxForwardSpeed);
-  }
-
-  private getCameraShake(vehicle: Vehicle): { x: number; y: number } {
-    const strength = (this.settings?.cameraShake ?? 0) / 100 * (this.settings?.speedEffectsMaster ?? 0) / 100;
-    const amount = this.getSpeedEffect(vehicle) * strength * 0.012;
-    return { x: Math.sin(this.elapsed * 2.3) * amount, y: Math.sin(this.elapsed * 3.1 + 0.8) * amount * 0.45 };
+  private updateCameraShake(vehicle: Vehicle): void {
+    const contribution = getSpeedContribution(this.speedEffect, this.settings?.cameraShake ?? 0, this.speedMaster * 100);
+    const surfaceMultiplier = vehicle.onRoad ? 1 : 1.55;
+    this.shakeAmplitude = contribution * 0.045 * surfaceMultiplier;
+    const low = Math.sin(this.elapsed * 8.7) * 0.55 + Math.sin(this.elapsed * 13.1 + 1.4) * 0.25;
+    const high = Math.sin(this.elapsed * 31.7 + 0.7) * 0.2;
+    this.shakeOffset.set(
+      (low + high) * this.shakeAmplitude,
+      (Math.sin(this.elapsed * 10.9 + 0.9) * 0.55 + Math.sin(this.elapsed * 37.3) * 0.16) * this.shakeAmplitude,
+      Math.sin(this.elapsed * 7.1 + 2.2) * this.shakeAmplitude * 0.22
+    );
+    this.shakeRotation = Math.sin(this.elapsed * 9.4 + 0.3) * contribution * MathUtils.degToRad(0.24) * surfaceMultiplier;
   }
 
   private wrapAngle(angle: number): number { return MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI; }

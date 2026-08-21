@@ -10,7 +10,7 @@ export const CONFIG = {
     grassDensity: 120, fernDensity: 28, bushDensity: 20, forestWallDensity: 18
   },
   camera: {
-    baseFov: 61, speedFovBonus: 5, positionDamping: 10, lookDamping: 9,
+    baseFov: 61, speedFovBonus: 8, positionDamping: 10, lookDamping: 9,
     yawDamping: 8, maxYawLag: 0.16,
     teleportThreshold: 35, terrainClearance: 1.2, far: 1400,
     orbitMinPitch: -0.17, orbitMaxPitch: 0.96,

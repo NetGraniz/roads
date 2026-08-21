@@ -134,6 +134,9 @@ export class WorldChunk {
     // current render coordinates, so discard any shift carried by a pooled
     // chunk before writing it.
     this.group.position.set(0, 0, 0);
+    this.group.rotation.set(0, 0, 0);
+    this.group.scale.set(1, 1, 1);
+    this.group.visible = true;
     this.index = index;
     const start = index * CONFIG.road.chunkLength;
     this.updateRibbon(this.road.geometry, start, -CONFIG.road.width / 2, CONFIG.road.width / 2, 0.02);

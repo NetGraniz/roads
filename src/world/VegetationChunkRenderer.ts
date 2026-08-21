@@ -83,7 +83,7 @@ export class VegetationChunkRenderer {
     this.grassScale = Math.min(3, master * settings.grassDensity / 100);
     this.shadows = settings.shadows && settings.vegetationShadows;
     this.vegetationDistance = settings.treeFarDistance;
-    this.treeNearDistance = Math.min(settings.treeNearDistance, settings.treeMidDistance - 20);
+    this.treeNearDistance = Math.max(80, Math.min(settings.treeNearDistance, settings.treeMidDistance - 20));
     this.treeMidDistance = Math.min(settings.treeMidDistance, settings.treeFarDistance - 30);
     this.bushDistance = settings.bushDistance;
     this.grassDistance = settings.grassDistance;
@@ -254,11 +254,19 @@ export class VegetationChunkRenderer {
       this.flushMesh(batch.near, 0);
       this.flushMesh(batch.mid, 0);
       this.flushMesh(batch.far, batch.count);
+      this.copyConservativeBounds(batch.far, batch.near);
+      this.copyConservativeBounds(batch.far, batch.mid);
     }
     for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead]) {
       batch.nearCount = batch.midCount = 0;
-      this.flushMesh(batch.near, 0);
+      // Compute one conservative bound from every source transform, retain it
+      // after hiding the mesh, and share it with both LOD destinations. This
+      // prevents stale frustum-culling bounds after instances are rebatched.
+      for (let i = 0; i < batch.count; i++) this.copyInstance(batch, i, batch.near, i);
+      this.flushMesh(batch.near, batch.count);
+      batch.near.count = 0; batch.near.visible = false;
       this.flushMesh(batch.mid, 0);
+      this.copyConservativeBounds(batch.near, batch.mid);
     }
   }
   private storeInstance(batch: InstanceSource, index: number, value: Matrix4, valueColor: Color, valuePosition: Vector3): void {
@@ -310,6 +318,16 @@ export class VegetationChunkRenderer {
   private commitMesh(mesh: InstancedMesh, count: number): void {
     mesh.count = count; mesh.visible = count > 0; mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+  private copyConservativeBounds(source: InstancedMesh, target: InstancedMesh): void {
+    if (source.boundingBox) {
+      if (target.boundingBox) target.boundingBox.copy(source.boundingBox);
+      else target.boundingBox = source.boundingBox.clone();
+    }
+    if (source.boundingSphere) {
+      if (target.boundingSphere) target.boundingSphere.copy(source.boundingSphere);
+      else target.boundingSphere = source.boundingSphere.clone();
+    }
   }
   private flushMesh(mesh: InstancedMesh, count: number, boundsSource?: InstancedMesh): void {
     mesh.count = count; mesh.instanceMatrix.needsUpdate = true;

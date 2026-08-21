@@ -23,6 +23,20 @@ export interface WorldDebugStats {
   shrubs: number;
   grassPlants: number;
   ferns: number;
+  oldestActiveChunk: number;
+  newestActiveChunk: number;
+  expectedActiveChunks: number;
+}
+
+export interface ChunkLeakSnapshot {
+  currentChunk: number; activeChunks: number; pooledChunks: number; sceneObjects: number;
+  oldestActiveChunk: number; newestActiveChunk: number;
+}
+
+export interface ChunkLeakProbeResult {
+  afterTwoMinutes: ChunkLeakSnapshot;
+  afterThirtyMinutes: ChunkLeakSnapshot;
+  passed: boolean;
 }
 
 /** Transactional streaming keyed by stable logical chunk indices. */
@@ -75,6 +89,7 @@ export class InfiniteWorld {
     this.assertVehicleChunk(current);
     // Transaction phase 2: now far chunks may enter the pool.
     this.releaseFarChunks(this.activeStart, this.activeEnd, current);
+    this.assertStreamingRange(current);
     this.updateLods(roadDistance);
     this.assertVehicleChunk(current);
     if (this.debugEnabled) this.updateDebugBounds();
@@ -194,6 +209,30 @@ export class InfiniteWorld {
 
   getLastProbeFailure(): string { return this.lastProbeFailure; }
 
+  /** Accelerated chunk lifecycle test equivalent to 30 minutes at 90 km/h. */
+  runChunkLeakProbe(): ChunkLeakProbeResult {
+    const originalDistance = this.lastRoadDistance;
+    const metresPerSecond = 90 / 3.6;
+    const step = CONFIG.road.chunkLength * .85;
+    const advanceTo = (target: number, start: number): void => {
+      for (let distance = start; distance <= target; distance += step) this.update(distance);
+      this.update(target);
+    };
+    const twoMinuteDistance = metresPerSecond * 120;
+    const thirtyMinuteDistance = metresPerSecond * 1800;
+    advanceTo(twoMinuteDistance, 0);
+    const afterTwoMinutes = this.chunkLeakSnapshot();
+    advanceTo(thirtyMinuteDistance, twoMinuteDistance + step);
+    const afterThirtyMinutes = this.chunkLeakSnapshot();
+    const expected = this.chunksAhead + this.chunksBehind + 1;
+    const passed = afterTwoMinutes.activeChunks === afterThirtyMinutes.activeChunks &&
+      afterTwoMinutes.sceneObjects === afterThirtyMinutes.sceneObjects &&
+      afterThirtyMinutes.oldestActiveChunk >= afterThirtyMinutes.currentChunk - this.chunksBehind &&
+      afterThirtyMinutes.activeChunks <= expected;
+    this.update(originalDistance, true);
+    return { afterTwoMinutes, afterThirtyMinutes, passed };
+  }
+
   getDebugStats(): WorldDebugStats {
     let sceneObjects = 0;
     let vegetationInstances = 0;
@@ -201,8 +240,12 @@ export class InfiniteWorld {
     let roadsideFeatures = 0;
     let treesNear = 0; let treesMid = 0; let treesFar = 0;
     let shrubs = 0; let grassPlants = 0; let ferns = 0;
+    let oldestActiveChunk = Number.POSITIVE_INFINITY;
+    let newestActiveChunk = Number.NEGATIVE_INFINITY;
     this.group.traverse(() => sceneObjects++);
     for (const [index, chunk] of [...this.activeChunks].sort((a, b) => a[0] - b[0])) {
+      oldestActiveChunk = Math.min(oldestActiveChunk, index);
+      newestActiveChunk = Math.max(newestActiveChunk, index);
       vegetationInstances += chunk.getVegetationInstanceCount();
       roadsideFeatures += chunk.getRoadsideFeatureCount();
       const vegetation = chunk.getVegetationStats();
@@ -225,7 +268,10 @@ export class InfiniteWorld {
       originOffsetZ: this.road.getOriginOffsetZ(),
       vegetationInstances,
       vegetationLayoutFingerprint: vegetationLayoutFingerprint >>> 0,
-      roadsideFeatures, treesNear, treesMid, treesFar, shrubs, grassPlants, ferns
+      roadsideFeatures, treesNear, treesMid, treesFar, shrubs, grassPlants, ferns,
+      oldestActiveChunk: Number.isFinite(oldestActiveChunk) ? oldestActiveChunk : -1,
+      newestActiveChunk: Number.isFinite(newestActiveChunk) ? newestActiveChunk : -1,
+      expectedActiveChunks: Math.max(0, this.activeEnd - this.activeStart + 1)
     };
   }
 
@@ -274,6 +320,42 @@ export class InfiniteWorld {
       const distanceInChunks = Math.abs(index + 0.5 - logicalPosition);
       chunk.setLod(distanceInChunks);
     }
+  }
+
+  private assertStreamingRange(current: number): void {
+    if (!import.meta.env.DEV) return;
+    const expected = Math.max(0, this.activeEnd - this.activeStart + 1);
+    let oldest = Number.POSITIVE_INFINITY;
+    let newest = Number.NEGATIVE_INFINITY;
+    for (const index of this.activeChunks.keys()) {
+      oldest = Math.min(oldest, index);
+      newest = Math.max(newest, index);
+    }
+    if (this.activeChunks.size > expected) {
+      console.error('CHUNK LEAK', {
+        current, expected, active: this.activeChunks.size, range: [oldest, newest],
+        requiredRange: [this.activeStart, this.activeEnd], pooled: this.pool.length
+      });
+    }
+    if (oldest < this.activeStart) console.error('STALE CHUNK STILL ACTIVE', { current, oldest, minimum: this.activeStart });
+    if (this.activeChunks.size !== expected || newest > this.activeEnd) {
+      console.error('CHUNK LIFECYCLE INVARIANT FAILED', {
+        current, expected, active: this.activeChunks.size, range: [oldest, newest],
+        requiredRange: [this.activeStart, this.activeEnd]
+      });
+    }
+  }
+
+  private chunkLeakSnapshot(): ChunkLeakSnapshot {
+    const stats = this.getDebugStats();
+    return {
+      currentChunk: stats.currentChunk,
+      activeChunks: stats.chunks,
+      pooledChunks: stats.pooledChunks,
+      sceneObjects: stats.sceneObjects,
+      oldestActiveChunk: stats.oldestActiveChunk,
+      newestActiveChunk: stats.newestActiveChunk
+    };
   }
 
   private schedulePrefetch(index: number): void {

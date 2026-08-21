@@ -32,6 +32,7 @@ const grilleMaterial = new MeshStandardMaterial({ color: 0x080a0a, metalness: 0.
 const rubberMaterial = new MeshStandardMaterial({ color: 0x0a0b0b, metalness: 0, roughness: 0.92 });
 const treadMaterial = new MeshStandardMaterial({ color: 0x151717, metalness: 0, roughness: 0.98 });
 const rimMaterial = new MeshStandardMaterial({ color: 0xaab0af, metalness: 0.86, roughness: 0.2, envMapIntensity: 1.4 });
+const innerRimMaterial = new MeshStandardMaterial({ color: 0x4b5152, metalness: 0.78, roughness: 0.34, envMapIntensity: 1.05 });
 const brakeMaterial = new MeshStandardMaterial({ color: 0x555b5b, metalness: 0.72, roughness: 0.38 });
 const caliperMaterial = new MeshStandardMaterial({ color: 0x8d291c, metalness: 0.2, roughness: 0.5 });
 const interiorMaterial = new MeshStandardMaterial({ color: 0x171514, roughness: 0.8 });
@@ -257,7 +258,33 @@ function createTyreGeometry(radius: number, width: number): LatheGeometry {
   ];
   const geometry = new LatheGeometry(profile, 64);
   geometry.rotateZ(Math.PI / 2);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
   return geometry;
+}
+
+function prepareWheelGeometry<T extends BufferGeometry>(geometry: T): T {
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** Open barrel surface with normals facing into the wheel cavity. */
+function createInnerBarrelGeometry(radius: number, width: number): BufferGeometry {
+  const geometry = new CylinderGeometry(radius, radius, width, 48, 2, true);
+  const index = geometry.getIndex();
+  if (index) {
+    for (let triangle = 0; triangle < index.count; triangle += 3) {
+      const second = index.getX(triangle + 1);
+      index.setX(triangle + 1, index.getX(triangle + 2));
+      index.setX(triangle + 2, second);
+    }
+    index.needsUpdate = true;
+  }
+  geometry.rotateZ(Math.PI / 2);
+  return prepareWheelGeometry(geometry);
 }
 
 export class VehicleModel {
@@ -609,35 +636,55 @@ export class VehicleModel {
     const wheel = new Group();
     wheel.add(mesh(createTyreGeometry(VEHICLE_CONFIG.wheelRadius, width), rubberMaterial, 'RoundedTyre'));
     for (let groove = -2; groove <= 2; groove++) {
-      const band = mesh(new TorusGeometry(VEHICLE_CONFIG.wheelRadius + 0.054, 0.007, 6, 64), treadMaterial);
+      const band = mesh(prepareWheelGeometry(new TorusGeometry(VEHICLE_CONFIG.wheelRadius + 0.054, 0.007, 6, 64)), treadMaterial);
       band.rotation.y = Math.PI / 2;
       band.position.x = groove * width * 0.16;
       wheel.add(band);
     }
-    const faceX = side * (width * 0.5 - 0.035);
-    const barrel = mesh(new CylinderGeometry(0.23, 0.23, 0.13, 48, 2, true), rimMaterial, 'RimBarrel');
-    barrel.rotation.z = Math.PI / 2;
-    barrel.position.x = faceX;
-    wheel.add(barrel);
-    const brakeDisc = mesh(new CylinderGeometry(0.185, 0.185, 0.025, 48), brakeMaterial, 'BrakeDisc');
+    const rim = new Group();
+    rim.name = 'Rim';
+    const tyreHalfWidth = width * 0.5;
+    const rimWidth = width - 0.12;
+    const outerFaceX = side * (tyreHalfWidth - 0.048);
+    const innerFaceX = outerFaceX - side * rimWidth;
+    const barrelCenterX = (outerFaceX + innerFaceX) * 0.5;
+    const spokePlaneX = outerFaceX - side * 0.032;
+    const hubPlaneX = outerFaceX - side * 0.082;
+
+    const barrel = mesh(createInnerBarrelGeometry(0.208, rimWidth), innerRimMaterial, 'InnerBarrel');
+    barrel.position.x = barrelCenterX;
+    const outerLip = mesh(prepareWheelGeometry(new TorusGeometry(0.202, 0.015, 10, 56)), rimMaterial, 'OuterLip');
+    outerLip.rotation.y = Math.PI / 2;
+    outerLip.position.x = outerFaceX - side * 0.012;
+    const innerLip = mesh(prepareWheelGeometry(new TorusGeometry(0.202, 0.011, 8, 48)), innerRimMaterial, 'InnerLip');
+    innerLip.rotation.y = Math.PI / 2;
+    innerLip.position.x = innerFaceX + side * 0.012;
+    rim.add(barrel, outerLip, innerLip);
+
+    const brakeDisc = mesh(prepareWheelGeometry(new CylinderGeometry(0.182, 0.182, 0.022, 48)), brakeMaterial, 'BrakeDisc');
     brakeDisc.rotation.z = Math.PI / 2;
-    brakeDisc.position.x = faceX - side * 0.045;
-    wheel.add(brakeDisc);
+    brakeDisc.position.x = hubPlaneX - side * 0.035;
+    rim.add(brakeDisc);
     for (let index = 0; index < 5; index++) {
       const angle = index / 5 * Math.PI * 2;
-      const spoke = mesh(new CylinderGeometry(0.022, 0.04, 0.29, 8), rimMaterial, 'WheelSpoke');
-      spoke.rotation.x = angle;
-      spoke.position.set(faceX + side * 0.072, Math.cos(angle) * 0.075, Math.sin(angle) * 0.075);
-      wheel.add(spoke);
-      const lug = mesh(new CylinderGeometry(0.014, 0.014, 0.03, 8), darkChromeMaterial, 'LugNut');
+      const radialY = Math.cos(angle);
+      const radialZ = Math.sin(angle);
+      const spokeGeometry = prepareWheelGeometry(new TubeGeometry(new CatmullRomCurve3([
+        new Vector3(hubPlaneX, radialY * 0.052, radialZ * 0.052),
+        new Vector3(spokePlaneX - side * 0.008, radialY * 0.12, radialZ * 0.12),
+        new Vector3(spokePlaneX, radialY * 0.184, radialZ * 0.184)
+      ]), 10, 0.018, 8, false));
+      rim.add(mesh(spokeGeometry, rimMaterial, 'WheelSpoke'));
+      const lug = mesh(prepareWheelGeometry(new CylinderGeometry(0.014, 0.014, 0.024, 8)), darkChromeMaterial, 'LugNut');
       lug.rotation.z = Math.PI / 2;
-      lug.position.set(faceX + side * 0.09, Math.cos(angle) * 0.055, Math.sin(angle) * 0.055);
-      wheel.add(lug);
+      lug.position.set(hubPlaneX + side * 0.016, radialY * 0.055, radialZ * 0.055);
+      rim.add(lug);
     }
-    const hub = mesh(new CylinderGeometry(0.052, 0.052, 0.055, 24), darkChromeMaterial, 'WheelHub');
+    const hub = mesh(prepareWheelGeometry(new CylinderGeometry(0.057, 0.057, 0.052, 24)), darkChromeMaterial, 'WheelHub');
     hub.rotation.z = Math.PI / 2;
-    hub.position.x = faceX + side * 0.085;
-    wheel.add(hub);
+    hub.position.x = hubPlaneX;
+    rim.add(hub);
+    wheel.add(rim);
     return wheel;
   }
 

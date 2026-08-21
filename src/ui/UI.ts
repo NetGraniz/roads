@@ -28,7 +28,6 @@ export class UI {
   private readonly startScreen: HTMLElement;
   private readonly orientationHint: HTMLElement;
   private readonly debugPanel: HTMLElement;
-  private readonly speedStreaks: HTMLElement;
   private readonly cruisePanel: HTMLElement;
   private readonly cruiseToggle: HTMLButtonElement;
   private readonly cruiseTarget: HTMLElement;
@@ -39,7 +38,6 @@ export class UI {
     root.innerHTML = `
       <div class="game-shell">
         <div class="canvas-host" id="canvas-host"></div>
-        <div class="speed-streaks" id="speed-streaks"></div>
         <div class="hud">
           <div class="speed"><strong id="speed">0</strong><span>КМ/Ч</span><div class="gear-indicator"><small>GEAR</small><b id="gear-value">1</b><em>/6</em><i><u id="rpm-fill"></u></i></div></div>
           <div class="odometer" aria-label="Пробег"><div><span>TRIP</span><strong id="trip-distance">0.0 km</strong></div><div><span>TOTAL</span><strong id="total-distance">0.0 km</strong></div></div>
@@ -86,7 +84,6 @@ export class UI {
     this.autoStatus = this.required('auto-status'); this.soundButton = this.required('sound') as HTMLButtonElement;
     this.startScreen = this.required('start-screen'); this.orientationHint = this.required('orientation-hint');
     this.debugPanel = this.required('debug-panel');
-    this.speedStreaks = this.required('speed-streaks');
     this.cruisePanel = this.required('cruise-panel');
     this.cruiseToggle = this.required('cruise-toggle') as HTMLButtonElement;
     this.cruiseTarget = this.required('cruise-target');
@@ -128,7 +125,6 @@ export class UI {
     this.cruisePanel.style.setProperty('--cruise-progress', `${progress}%`);
   }
   setMuted(muted: boolean): void { this.soundButton.textContent = muted ? 'ЗВУК OFF' : 'ЗВУК ON'; }
-  setSpeedStreaks(intensity: number): void { this.speedStreaks.style.opacity = Math.max(0, Math.min(0.75, intensity)).toFixed(3); }
   setDebug(enabled: boolean): void { this.debugPanel.classList.toggle('visible', enabled); }
   updateDebug(text: string): void { this.debugPanel.textContent = text; }
   private bindRepeatButton(element: HTMLElement, action: () => void): void {

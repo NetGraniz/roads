@@ -13,10 +13,15 @@ type RepeatMode = 'off' | 'all' | 'one';
 
 export interface BassAnalysis {
   energy: number;
+  fastEnergy: number;
+  slowEnergy: number;
   rollingAverage: number;
   threshold: number;
   hit: boolean;
   hitStrength: number;
+  cooldown: number;
+  secondsSinceHit: number;
+  audioContextState: AudioContextState | 'unavailable';
   playing: boolean;
   reset: boolean;
 }
@@ -47,24 +52,32 @@ export class MusicPlayer {
   private repeat = this.readRepeat();
   private restorePosition = 0;
   private lastSavedSecond = -1;
-  private seeking = false;
+  private isSeeking = false;
   private seekPointerId: number | null = null;
-  private pendingSeekSeconds = 0;
+  private pendingSeekTime = 0;
   private seekCommitFrame: number | null = null;
+  private seekAwaitingMedia = false;
+  private seekFallbackTimer: number | null = null;
   private audioContext: AudioContext | null = null;
   private source: MediaElementAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
   private musicGain: GainNode | null = null;
   private frequencyData: Uint8Array<ArrayBuffer> | null = null;
   private musicVolume = this.readNumber(STORAGE.volume, 0.55, 0, 1);
-  private bassAverage = 0;
+  private bassFastEnergy = 0;
+  private bassSlowEnergy = 0;
+  private bassAdaptiveThreshold = 0.04;
   private bassCooldown = 0;
+  private bassRearmDelay = 0;
+  private bassSecondsSinceHit = 0;
   private bassHitHold = 0;
   private heldHitStrength = 0;
   private readonly bassState: BassAnalysis = {
-    energy: 0, rollingAverage: 0, threshold: 0.055, hit: false, hitStrength: 0, playing: false, reset: false
+    energy: 0, fastEnergy: 0, slowEnergy: 0, rollingAverage: 0, threshold: 0.04,
+    hit: false, hitStrength: 0, cooldown: 0, secondsSinceHit: 0,
+    audioContextState: 'unavailable', playing: false, reset: false
   };
-  private bassResetPending = false;
+  private bassResetHold = 0;
 
   constructor(root: HTMLElement) {
     this.panel = document.createElement('section');
@@ -128,7 +141,7 @@ export class MusicPlayer {
     this.progress.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       this.seekPointerId = event.pointerId;
-      this.seeking = true;
+      this.isSeeking = true;
       this.updateSeekFromPointer(event);
       try { this.progress.setPointerCapture(event.pointerId); } catch { /* native range still reports pointerup */ }
     });
@@ -147,11 +160,12 @@ export class MusicPlayer {
     this.progress.addEventListener('pointercancel', (event) => {
       if (event.pointerId !== this.seekPointerId) return;
       this.seekPointerId = null;
-      this.seeking = false;
+      this.isSeeking = false;
       this.renderTimeline();
     });
-    this.progress.addEventListener('input', () => this.previewSeek());
+    this.progress.addEventListener('input', () => { if (!this.seekAwaitingMedia) this.previewSeek(); });
     this.progress.addEventListener('change', () => {
+      if (this.seekAwaitingMedia) return;
       this.previewSeek();
       this.scheduleSeekCommit();
     });
@@ -182,13 +196,15 @@ export class MusicPlayer {
       this.renderTimeline();
     });
     this.audio.addEventListener('timeupdate', () => {
-      if (!this.seeking) this.renderTimeline();
+      if (this.isSeeking) return;
+      this.renderTimeline();
       const second = Math.floor(this.audio.currentTime);
       if (second !== this.lastSavedSecond) {
         this.lastSavedSecond = second;
         localStorage.setItem(STORAGE.position, this.audio.currentTime.toFixed(1));
       }
     });
+    this.audio.addEventListener('seeked', () => this.finishSeek());
     this.audio.addEventListener('ended', () => this.onEnded());
   }
 
@@ -222,14 +238,19 @@ export class MusicPlayer {
       cancelAnimationFrame(this.seekCommitFrame);
       this.seekCommitFrame = null;
     }
+    if (this.seekFallbackTimer !== null) {
+      clearTimeout(this.seekFallbackTimer);
+      this.seekFallbackTimer = null;
+    }
     this.seekPointerId = null;
     this.currentIndex = (index + this.tracks.length) % this.tracks.length;
     const track = this.tracks[this.currentIndex];
     this.title.textContent = track.title;
     this.audio.src = new URL(track.src, document.baseURI).href;
     this.audio.load();
-    this.seeking = false;
-    this.pendingSeekSeconds = 0;
+    this.isSeeking = false;
+    this.seekAwaitingMedia = false;
+    this.pendingSeekTime = 0;
     this.progress.value = '0';
     this.elapsed.textContent = '0:00';
     this.duration.textContent = '0:00';
@@ -283,20 +304,26 @@ export class MusicPlayer {
 
   updateBass(dt: number): BassAnalysis {
     const state = this.bassState;
-    state.reset = this.bassResetPending;
-    this.bassResetPending = false;
+    state.reset = this.bassResetHold > 0;
+    this.bassResetHold = Math.max(0, this.bassResetHold - dt);
     this.bassHitHold = Math.max(0, this.bassHitHold - dt);
     state.hit = this.bassHitHold > 0;
     state.hitStrength = state.hit ? this.heldHitStrength : 0;
     state.playing = !this.audio.paused && !this.audio.ended && this.audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
     this.bassCooldown = Math.max(0, this.bassCooldown - dt);
+    this.bassRearmDelay = Math.max(0, this.bassRearmDelay - dt);
+    this.bassSecondsSinceHit += dt;
+    state.audioContextState = this.audioContext?.state ?? 'unavailable';
     if (!state.playing || !this.analyser || !this.frequencyData || !this.audioContext) {
       state.energy *= Math.exp(-10 * dt);
-      this.bassAverage *= Math.exp(-2.5 * dt);
-      state.rollingAverage = this.bassAverage;
-      state.threshold = Math.min(.92, Math.max(0.055, this.bassAverage * 1.3 + .025));
+      this.bassFastEnergy *= Math.exp(-10 * dt);
+      this.bassSlowEnergy *= Math.exp(-1.8 * dt);
+      this.bassAdaptiveThreshold += (0.04 - this.bassAdaptiveThreshold) * (1 - Math.exp(-1.6 * dt));
+      this.writeBassDebugState(state);
       return state;
     }
+
+    if (this.audioContext.state === 'suspended') void this.audioContext.resume();
 
     this.analyser.getByteFrequencyData(this.frequencyData);
     const hzPerBin = this.audioContext.sampleRate / this.analyser.fftSize;
@@ -308,25 +335,39 @@ export class MusicPlayer {
       sumSquares += normalized * normalized;
     }
     const energy = Math.sqrt(sumSquares / Math.max(1, last - first + 1));
-    const threshold = Math.min(.9, Math.max(0.055, this.bassAverage * 1.05 + 0.035));
-    if (energy > threshold && energy > 0.085 && this.bassCooldown <= 0) {
+    // A fast envelope follows individual kick/bass transients while the slow
+    // envelope tracks the song's overall low-frequency level. The previous
+    // single average eventually followed loud passages too closely and made
+    // its own threshold unreachable.
+    this.bassFastEnergy += (energy - this.bassFastEnergy) * (1 - Math.exp(-24 * dt));
+    this.bassSlowEnergy += (energy - this.bassSlowEnergy) * (1 - Math.exp(-0.62 * dt));
+    const recovery = Math.min(1, Math.max(0, (this.bassSecondsSinceHit - 1.2) / 1.8));
+    const multiplier = 1.045 - recovery * 0.018;
+    const minimum = 0.014 - recovery * 0.006;
+    const targetThreshold = Math.min(0.9, Math.max(0.035, this.bassSlowEnergy * multiplier + minimum));
+    const thresholdRate = targetThreshold > this.bassAdaptiveThreshold ? 1.8 : (0.72 + recovery * 1.25);
+    this.bassAdaptiveThreshold += (targetThreshold - this.bassAdaptiveThreshold) *
+      (1 - Math.exp(-thresholdRate * dt));
+    const onset = this.bassFastEnergy - this.bassSlowEnergy;
+    const threshold = this.bassAdaptiveThreshold;
+    if (this.bassFastEnergy > threshold && energy > 0.052 && onset > 0.012 &&
+      this.bassCooldown <= 0 && this.bassRearmDelay <= 0) {
       state.hit = true;
-      state.hitStrength = Math.min(1, Math.max(0, (energy - threshold) / 0.18 + 0.22));
+      state.hitStrength = Math.min(1, Math.max(0.16, (this.bassFastEnergy - threshold) / 0.14 + onset * 1.8));
       this.heldHitStrength = state.hitStrength;
-      this.bassHitHold = .075;
-      this.bassCooldown = 0.13;
+      this.bassHitHold = .085;
+      this.bassCooldown = 0.12;
+      this.bassSecondsSinceHit = 0;
     }
-    const averageRate = energy > this.bassAverage ? .68 : .38;
-    this.bassAverage += (energy - this.bassAverage) * (1 - Math.exp(-averageRate * dt));
     state.energy = energy;
-    state.rollingAverage = this.bassAverage;
-    state.threshold = threshold;
+    this.writeBassDebugState(state);
     return state;
   }
 
   private async play(): Promise<void> {
     this.ensureAudioGraph();
-    if (this.audioContext?.state === 'suspended') void this.audioContext.resume();
+    this.resetBassDetector();
+    if (this.audioContext?.state === 'suspended') await this.audioContext.resume();
     await this.audio.play();
   }
 
@@ -336,7 +377,7 @@ export class MusicPlayer {
     this.source = this.audioContext.createMediaElementSource(this.audio);
     this.analyser = this.audioContext.createAnalyser();
     this.analyser.fftSize = 1024;
-    this.analyser.smoothingTimeConstant = 0.08;
+    this.analyser.smoothingTimeConstant = 0.5;
     this.analyser.minDecibels = -90;
     this.analyser.maxDecibels = -5;
     this.musicGain = this.audioContext.createGain();
@@ -349,16 +390,37 @@ export class MusicPlayer {
   }
 
   private resetBassDetector(): void {
-    this.bassAverage = 0;
-    this.bassCooldown = 0.22;
+    this.bassFastEnergy = 0;
+    this.bassSlowEnergy = 0;
+    this.bassAdaptiveThreshold = 0.04;
+    this.bassCooldown = 0.12;
+    this.bassRearmDelay = 0.3;
+    this.bassSecondsSinceHit = 0;
     this.bassHitHold = 0;
     this.heldHitStrength = 0;
     this.bassState.energy = 0;
+    this.bassState.fastEnergy = 0;
+    this.bassState.slowEnergy = 0;
     this.bassState.rollingAverage = 0;
-    this.bassState.threshold = 0.055;
+    this.bassState.threshold = 0.04;
     this.bassState.hit = false;
     this.bassState.hitStrength = 0;
-    this.bassResetPending = true;
+    this.bassState.cooldown = this.bassCooldown;
+    this.bassState.secondsSinceHit = 0;
+    this.bassState.audioContextState = this.audioContext?.state ?? 'unavailable';
+    // Hold reset across several render frames so a track/seek transition
+    // cannot be missed between audio and camera updates.
+    this.bassResetHold = 0.18;
+  }
+
+  private writeBassDebugState(state: BassAnalysis): void {
+    state.fastEnergy = this.bassFastEnergy;
+    state.slowEnergy = this.bassSlowEnergy;
+    state.rollingAverage = this.bassSlowEnergy;
+    state.threshold = this.bassAdaptiveThreshold;
+    state.cooldown = this.bassCooldown;
+    state.secondsSinceHit = this.bassSecondsSinceHit;
+    state.audioContextState = this.audioContext?.state ?? 'unavailable';
   }
 
   private renderList(): void {
@@ -390,9 +452,9 @@ export class MusicPlayer {
   private previewSeek(): void {
     const duration = this.audio.duration;
     if (!Number.isFinite(duration) || duration <= 0) return;
-    this.seeking = true;
-    this.pendingSeekSeconds = Number(this.progress.value) / 1000 * duration;
-    this.elapsed.textContent = this.formatTime(this.pendingSeekSeconds);
+    this.isSeeking = true;
+    this.pendingSeekTime = Number(this.progress.value) / 1000 * duration;
+    this.elapsed.textContent = this.formatTime(this.pendingSeekTime);
   }
 
   private scheduleSeekCommit(): void {
@@ -413,14 +475,38 @@ export class MusicPlayer {
   }
 
   private commitSeek(): void {
-    if (!this.seeking) return;
+    if (!this.isSeeking) return;
     const duration = this.audio.duration;
     if (Number.isFinite(duration) && duration > 0) {
-      const selectedTime = Math.min(duration, Math.max(0, this.pendingSeekSeconds));
+      const selectedTime = Math.min(duration, Math.max(0, this.pendingSeekTime));
+      this.seekAwaitingMedia = true;
       this.audio.currentTime = selectedTime;
+      this.resetBassDetector();
       localStorage.setItem(STORAGE.position, selectedTime.toFixed(1));
+      this.progress.value = String(Math.round(selectedTime / duration * 1000));
+      this.elapsed.textContent = this.formatTime(selectedTime);
+      // HTMLMediaElement may expose the old currentTime until its asynchronous
+      // seek completes. Keep the user's value locked until `seeked` fires.
+      if (this.seekFallbackTimer !== null) clearTimeout(this.seekFallbackTimer);
+      this.seekFallbackTimer = window.setTimeout(() => {
+        this.seekFallbackTimer = null;
+        if (!this.seekAwaitingMedia || this.audio.seeking) return;
+        this.finishSeek();
+      }, 350);
+      return;
     }
-    this.seeking = false;
+    this.isSeeking = false;
+    this.renderTimeline();
+  }
+
+  private finishSeek(): void {
+    if (!this.seekAwaitingMedia) return;
+    if (this.seekFallbackTimer !== null) {
+      clearTimeout(this.seekFallbackTimer);
+      this.seekFallbackTimer = null;
+    }
+    this.seekAwaitingMedia = false;
+    this.isSeeking = false;
     this.renderTimeline();
   }
 

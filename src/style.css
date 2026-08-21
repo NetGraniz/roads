@@ -3,7 +3,6 @@
 html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; }
 button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: none; }
 .game-shell, .canvas-host, canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.speed-streaks { position: absolute; z-index: 2; inset: -12%; pointer-events: none; opacity: 0; background: repeating-conic-gradient(from 0deg at 50% 52%, transparent 0 4deg, #e8fbff2b 4.2deg 4.5deg, transparent 4.8deg 9deg); mask-image: radial-gradient(circle at 50% 52%, transparent 0 28%, #0008 57%, #000 100%); transition: opacity .08s linear; }
 .hud { position: absolute; inset: 0; pointer-events: none; padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
 .speed { position: absolute; left: max(28px, env(safe-area-inset-left)); bottom: max(28px, env(safe-area-inset-bottom)); display: flex; align-items: baseline; gap: 8px; text-shadow: 0 2px 14px #20333780; }
 .speed strong { font-size: clamp(2.8rem, 7vw, 5.8rem); font-weight: 350; letter-spacing: -.07em; line-height: .8; font-variant-numeric: tabular-nums; }
