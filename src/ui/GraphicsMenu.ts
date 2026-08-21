@@ -63,7 +63,7 @@ export class GraphicsMenu {
   settings = loadGraphicsSettings();
   private heavyTimer = 0;
 
-  constructor(root: HTMLElement, private readonly onChange: (settings: GraphicsSettings, heavy: boolean) => void) {
+  constructor(private readonly root: HTMLElement, private readonly onChange: (settings: GraphicsSettings, heavy: boolean) => void) {
     this.element.className = 'graphics-menu'; this.element.hidden = true;
     this.element.innerHTML = '<header><div><small>RENDER CONTROL</small><strong>GRAPHICS</strong></div><button type="button" data-close>×</button></header><div class="graphics-scroll"></div>';
     root.appendChild(this.element);
@@ -82,12 +82,29 @@ export class GraphicsMenu {
     }
     const reset = document.createElement('button'); reset.className = 'graphics-reset'; reset.type = 'button'; reset.textContent = 'RESET GRAPHICS TO DEFAULT';
     reset.addEventListener('click', () => { this.settings = resetGraphicsSettings(); this.refresh(); this.onChange(this.settings, true); }); scroll.appendChild(reset);
-    this.required<HTMLButtonElement>('[data-close]').addEventListener('click', () => this.toggle(false));
-    this.element.addEventListener('keydown', (event) => event.stopPropagation());
+    this.required<HTMLButtonElement>('[data-close]').addEventListener('click', () => this.setOpen(false));
+    this.element.addEventListener('pointerdown', (event) => event.stopPropagation());
+    this.element.addEventListener('wheel', (event) => event.stopPropagation());
+    this.element.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') this.setOpen(false);
+      event.stopPropagation();
+    });
     this.element.addEventListener('keyup', (event) => event.stopPropagation());
+    addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !this.element.hidden) {
+        event.preventDefault();
+        this.setOpen(false);
+      }
+    }, { capture: true });
   }
 
-  toggle(force?: boolean): void { this.element.hidden = force === undefined ? !this.element.hidden : !force; }
+  toggle(force?: boolean): void { this.setOpen(force ?? this.element.hidden); }
+
+  private setOpen(open: boolean): void {
+    this.element.hidden = !open;
+    this.element.setAttribute('aria-hidden', String(!open));
+    this.root.classList.toggle('graphics-open', open);
+  }
 
   private addRange(section: HTMLElement, spec: RangeSpec): void {
     const label = document.createElement('label'); label.className = 'graphics-control';

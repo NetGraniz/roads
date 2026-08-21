@@ -21,6 +21,7 @@ export interface VehicleState {
 export class Vehicle implements VehicleState {
   readonly group = new Group();
   readonly position = new Vector3();
+  readonly renderPosition = new Vector3();
   readonly velocity = new Vector3();
   readonly projection: RoadProjection;
   speed = 0;
@@ -29,6 +30,7 @@ export class Vehicle implements VehicleState {
   steeringAngle = 0;
   yawRate = 0;
   heading = 0;
+  renderHeading = 0;
   roadDistance = 0;
   lateralDistance = 0;
   currentChunkIndex = 0;
@@ -43,6 +45,8 @@ export class Vehicle implements VehicleState {
   private readonly groundSurface: GroundSurface = { height: 0, paved: false };
   private readonly forward = new Vector3();
   private readonly right = new Vector3();
+  private readonly previousPhysicsPosition = new Vector3();
+  private previousPhysicsHeading = 0;
   private wheelRotation = 0;
   private safeTick = 0;
   private longitudinalAcceleration = 0;
@@ -52,6 +56,7 @@ export class Vehicle implements VehicleState {
   private backfirePending = 0;
   private brakeIntensity = 0;
   private readonly headlights: SpotLight[] = [];
+  private lastHeadlightDistance = -1;
 
   constructor(private readonly road: RoadGenerator) {
     this.projection = road.createProjection();
@@ -64,6 +69,8 @@ export class Vehicle implements VehicleState {
   }
 
   update(dt: number, control: VehicleControls): void {
+    this.previousPhysicsPosition.copy(this.position);
+    this.previousPhysicsHeading = this.heading;
     const config = VEHICLE_CONFIG;
     this.brakeIntensity = control.brake;
     this.getForwardVector(this.forward);
@@ -198,6 +205,7 @@ export class Vehicle implements VehicleState {
     this.road.getClosestRoadSample(this.position, safeDistance, this.projection);
     this.group.position.copy(this.position);
     this.group.rotation.set(0, this.heading, 0);
+    this.syncRenderTransform();
     this.visualRoot.rotation.set(0, 0, 0);
     this.visualRoot.position.set(0, 0, 0);
   }
@@ -211,16 +219,19 @@ export class Vehicle implements VehicleState {
     this.position.y = surfaceHeight + VEHICLE_CONFIG.groundOffset;
     this.lateralDistance = lateralOffset;
     this.onRoad = onCarriageway || this.groundSurface.paved;
-    this.group.position.copy(this.position);
+    this.syncRenderTransform();
   }
 
   shiftOrigin(deltaZ: number): void {
     this.position.z += deltaZ;
+    this.previousPhysicsPosition.z += deltaZ;
+    this.renderPosition.z += deltaZ;
     this.projection.position.z += deltaZ;
-    this.group.position.copy(this.position);
+    this.group.position.copy(this.renderPosition);
   }
 
   getForwardVector(target: Vector3): Vector3 { return target.set(-Math.sin(this.heading), 0, -Math.cos(this.heading)); }
+  getRenderForwardVector(target: Vector3): Vector3 { return target.set(-Math.sin(this.renderHeading), 0, -Math.cos(this.renderHeading)); }
   getRightVector(target: Vector3): Vector3 { return target.set(Math.cos(this.heading), 0, -Math.sin(this.heading)); }
   getVisualTriangleCount(): number { return this.vehicleModel.triangleCount; }
   getBodyTriangleCount(): number { return this.vehicleModel.bodyTriangleCount; }
@@ -236,18 +247,33 @@ export class Vehicle implements VehicleState {
     this.vehicleModel.setNightLighting(nightFactor, this.brakeIntensity);
     for (const light of this.headlights) {
       light.visible = nightFactor > .08;
-      light.intensity = nightFactor * 38;
+      light.intensity = nightFactor * 750;
       light.distance = settings.headlightDistance;
       light.castShadow = settings.shadows && settings.headlightShadows;
+      if (this.lastHeadlightDistance !== settings.headlightDistance) {
+        light.shadow.camera.far = settings.headlightDistance;
+        light.shadow.camera.updateProjectionMatrix();
+      }
     }
+    this.lastHeadlightDistance = settings.headlightDistance;
+  }
+
+  updateRender(alpha: number): void {
+    const blend = MathUtils.clamp(alpha, 0, 1);
+    this.renderPosition.copy(this.previousPhysicsPosition).lerp(this.position, blend);
+    const headingDelta = MathUtils.euclideanModulo(this.heading - this.previousPhysicsHeading + Math.PI, Math.PI * 2) - Math.PI;
+    this.renderHeading = this.previousPhysicsHeading + headingDelta * blend;
+    this.group.position.copy(this.renderPosition);
+    this.group.rotation.y = this.renderHeading;
   }
 
   private createHeadlights(): void {
     for (const x of [-.61,.61]) {
-      const light = new SpotLight(0xffe6bd,0,85,Math.PI*.105,.48,1.25);
-      light.position.set(x,.38,-2.5); light.castShadow=false;
-      light.shadow.mapSize.set(512,512); light.shadow.camera.near=.8; light.shadow.camera.far=110;
-      const target = new Object3D(); target.position.set(x,-.45,-34);
+      const light = new SpotLight(0xffe7c2,0,85,Math.PI*.105,.68,1.25);
+      light.position.set(x,.42,-2.52); light.castShadow=false;
+      light.shadow.mapSize.set(512,512); light.shadow.camera.near=.6; light.shadow.camera.far=85;
+      light.shadow.bias=-.0002;light.shadow.normalBias=.035;
+      const target = new Object3D(); target.position.set(x,-.62,-38);
       this.vehicleModel.group.add(light,target); light.target=target; this.headlights.push(light);
     }
   }
@@ -266,6 +292,16 @@ export class Vehicle implements VehicleState {
     this.onRoad = true;
     this.group.position.copy(this.position);
     this.group.rotation.set(0, this.heading, 0);
+    this.syncRenderTransform();
+  }
+
+  private syncRenderTransform(): void {
+    this.previousPhysicsPosition.copy(this.position);
+    this.previousPhysicsHeading = this.heading;
+    this.renderPosition.copy(this.position);
+    this.renderHeading = this.heading;
+    this.group.position.copy(this.position);
+    this.group.rotation.y = this.heading;
   }
 
   private keepInsideTerrain(dt: number): void {

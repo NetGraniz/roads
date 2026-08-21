@@ -123,13 +123,13 @@ export class CameraController {
   update(dt: number, vehicle: Vehicle, bass?: BassAnalysis): void {
     this.elapsed += dt;
     this.updateEffectLayers(dt, vehicle, bass);
-    this.updateFollowYaw(dt, vehicle.heading);
+    this.updateFollowYaw(dt, vehicle.renderHeading);
     if (this.mode !== 2) this.updateOrbitState(dt, vehicle);
     this.calculateTargets(vehicle);
     const shake = this.getCameraShake(vehicle);
     this.desiredPosition.x += shake.x;
     this.desiredPosition.y += shake.y;
-    const distance = this.camera.position.distanceTo(vehicle.position);
+    const distance = this.camera.position.distanceTo(vehicle.renderPosition);
     if (!this.initialized || distance > CONFIG.camera.teleportThreshold) {
       this.camera.position.copy(this.desiredPosition);
       this.lookTarget.copy(this.desiredLook);
@@ -153,7 +153,7 @@ export class CameraController {
   }
 
   snapTo(vehicle: Vehicle): void {
-    this.followYaw = vehicle.heading;
+    this.followYaw = vehicle.renderHeading;
     this.orbitDistance = this.targetOrbitDistance;
     this.calculateTargets(vehicle);
     this.camera.position.copy(this.desiredPosition);
@@ -199,28 +199,29 @@ export class CameraController {
 
   private calculateTargets(vehicle: Vehicle): void {
     const mode = MODES[this.mode];
-    vehicle.getForwardVector(this.vehicleForward);
+    vehicle.getRenderForwardVector(this.vehicleForward);
+    const vehiclePosition = vehicle.renderPosition;
     if (this.mode === 2) {
-      this.desiredPosition.copy(vehicle.position)
+      this.desiredPosition.copy(vehiclePosition)
         .addScaledVector(this.vehicleForward, -mode.distance)
-        .setY(vehicle.position.y + 1.22);
-      this.desiredLook.copy(vehicle.position)
+        .setY(vehiclePosition.y + 1.22);
+      this.desiredLook.copy(vehiclePosition)
         .addScaledVector(this.vehicleForward, mode.lookAhead)
-        .setY(vehicle.position.y + mode.lookHeight);
+        .setY(vehiclePosition.y + mode.lookHeight);
       return;
     }
     const orbitHeading = this.followYaw + this.orbitYaw;
     const effectiveDistance = this.orbitDistance + this.speedCameraOffset + this.bassCameraOffset;
     const horizontalDistance = Math.cos(this.orbitPitch) * effectiveDistance;
     this.desiredPosition.set(
-      vehicle.position.x + Math.sin(orbitHeading) * horizontalDistance,
-      vehicle.position.y + 0.72 + Math.sin(this.orbitPitch) * effectiveDistance,
-      vehicle.position.z + Math.cos(orbitHeading) * horizontalDistance
+      vehiclePosition.x + Math.sin(orbitHeading) * horizontalDistance,
+      vehiclePosition.y + 0.72 + Math.sin(this.orbitPitch) * effectiveDistance,
+      vehiclePosition.z + Math.cos(orbitHeading) * horizontalDistance
     );
     const lookAheadScale = Math.exp(-Math.abs(this.orbitYaw) * 1.9);
-    this.desiredLook.copy(vehicle.position)
+    this.desiredLook.copy(vehiclePosition)
       .addScaledVector(this.vehicleForward, mode.lookAhead * lookAheadScale)
-      .setY(vehicle.position.y + mode.lookHeight);
+      .setY(vehiclePosition.y + mode.lookHeight);
   }
 
   private updateOrbitState(dt: number, vehicle: Vehicle): void {

@@ -60,6 +60,9 @@ export class Game {
   private diagnosticsTimer = 0;
   private smoothedFps = 60;
   private worldInvariantFailures = 0;
+  private physicsStepsSinceDiagnostics = 0;
+  private physicsFps = 60;
+  private chunkGenerationMs = 0;
   private readonly lastBass: BassAnalysis = { energy: 0, rollingAverage: 0, threshold: .055, hit: false, hitStrength: 0, playing: false, reset: false };
 
   constructor(root: HTMLElement) {
@@ -230,10 +233,11 @@ export class Game {
         this.accumulator -= CONFIG.physics.fixedDt;
       }
     }
+    this.vehicle.updateRender(this.started ? this.accumulator / CONFIG.physics.fixedDt : 1);
     const bass = this.music.updateBass(frameDelta);
     Object.assign(this.lastBass, bass);
     this.cameraController.update(frameDelta, this.vehicle, bass);
-    this.atmosphere.update(this.vehicle.position, frameDelta);
+    this.atmosphere.update(this.vehicle.renderPosition, frameDelta);
     this.renderer.toneMappingExposure = this.atmosphere.exposure;
     this.vehicle.updateLighting(this.atmosphere.getNightFactor(), this.settings);
     proceduralVegetationFactory.updateWind(time * 0.001);
@@ -249,6 +253,7 @@ export class Game {
   };
 
   private physicsStep(dt: number): void {
+    this.physicsStepsSinceDiagnostics++;
     const manual = this.input.update(dt);
     if (manual.brake > 0.15) {
       this.autopilot.enabled = false;
@@ -280,18 +285,24 @@ export class Game {
       this.odometer.sync(this.vehicle.position);
       this.cameraController.shiftOrigin(deltaZ);
     }
+    const worldStart = performance.now();
     this.world.update(this.vehicle.roadDistance);
+    const worldElapsed = performance.now() - worldStart;
+    if (worldElapsed > .05) this.chunkGenerationMs = worldElapsed;
   }
 
   private updateDiagnostics(dt: number): void {
     this.diagnosticsTimer += dt;
     if (this.diagnosticsTimer < 0.25) return;
+    const diagnosticsWindow = this.diagnosticsTimer;
     this.diagnosticsTimer = 0;
+    this.physicsFps = this.physicsStepsSinceDiagnostics / Math.max(.001, diagnosticsWindow);
+    this.physicsStepsSinceDiagnostics = 0;
     const stats = this.world.getDebugStats();
     const cameraState = this.cameraController.getDebugState();
     const shadowState = this.atmosphere.getDebugState();
     if (!this.world.hasChunk(this.vehicle.currentChunkIndex)) this.worldInvariantFailures++;
-    const cameraDistance = this.camera.position.distanceTo(this.vehicle.position);
+    const cameraDistance = this.camera.position.distanceTo(this.vehicle.renderPosition);
     this.renderer.domElement.dataset.progress = this.vehicle.roadDistance.toFixed(1);
     this.renderer.domElement.dataset.currentChunk = this.vehicle.currentChunkIndex.toString();
     this.renderer.domElement.dataset.activeRange = `${stats.activeStart}:${stats.activeEnd}`;
@@ -325,6 +336,8 @@ export class Game {
     this.renderer.domElement.dataset.renderTriangles = this.renderer.info.render.triangles.toString();
     this.renderer.domElement.dataset.fps = this.smoothedFps.toFixed(1);
     this.renderer.domElement.dataset.frameTime = (1000 / Math.max(1, this.smoothedFps)).toFixed(2);
+    this.renderer.domElement.dataset.physicsFps = this.physicsFps.toFixed(1);
+    this.renderer.domElement.dataset.chunkGenerationMs = this.chunkGenerationMs.toFixed(2);
     this.renderer.domElement.dataset.geometries = this.renderer.info.memory.geometries.toString();
     this.renderer.domElement.dataset.textures = this.renderer.info.memory.textures.toString();
     this.renderer.domElement.dataset.roadsideFeatures = stats.roadsideFeatures.toString();
@@ -357,7 +370,8 @@ export class Game {
       return;
     }
     this.ui.updateDebug([
-      `FPS ${this.smoothedFps.toFixed(0)}  FRAME ${(1000/Math.max(1,this.smoothedFps)).toFixed(1)} ms  SPEED ${mpsToKmh(this.vehicle.speed).toFixed(1)} km/h`,
+      `RENDER ${this.smoothedFps.toFixed(0)} FPS  PHYSICS ${this.physicsFps.toFixed(0)} FPS  FRAME ${(1000/Math.max(1,this.smoothedFps)).toFixed(1)} ms`,
+      `CHUNK GENERATION ${this.chunkGenerationMs.toFixed(2)} ms  SPEED ${mpsToKmh(this.vehicle.speed).toFixed(1)} km/h`,
       `POS ${this.vehicle.position.x.toFixed(1)}, ${this.vehicle.position.y.toFixed(1)}, ${this.vehicle.position.z.toFixed(1)}`,
       `ROAD ${this.vehicle.roadDistance.toFixed(1)}  CHUNK ${this.vehicle.currentChunkIndex}`,
       `LATERAL ${this.vehicle.lateralDistance.toFixed(2)}  HEADING ${this.vehicle.heading.toFixed(3)}`,

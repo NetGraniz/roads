@@ -79,8 +79,10 @@ export class VegetationChunkRenderer {
 
   setLod(distanceInChunks: number): void {
     const stagger = hash01(this.road.seed + 501, this.index, 0);
-    const nearLimit = stagger > 0.72 ? 1 : 0;
-    const midLimit = 2 + (stagger > 0.45 ? 1 : 0);
+    // Keep full silhouettes in the current and adjacent chunks so a tree never
+    // switches to its detailed mesh only when it is already beside the car.
+    const nearLimit = 1 + (stagger > 0.82 ? 1 : 0);
+    const midLimit = 4 + (stagger > 0.5 ? 1 : 0);
     this.lod = distanceInChunks <= nearLimit ? 'near' : distanceInChunks <= midLimit ? 'mid' : distanceInChunks <= this.vegetationLodChunks ? 'far' : 'hidden';
     for (let variantIndex = 0; variantIndex < this.trees.length; variantIndex++) {
       const batch = this.trees[variantIndex];

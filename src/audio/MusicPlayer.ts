@@ -47,6 +47,8 @@ export class MusicPlayer {
   private repeat = this.readRepeat();
   private restorePosition = 0;
   private lastSavedSecond = -1;
+  private seeking = false;
+  private pendingSeekSeconds = 0;
   private audioContext: AudioContext | null = null;
   private source: MediaElementAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
@@ -55,6 +57,8 @@ export class MusicPlayer {
   private musicVolume = this.readNumber(STORAGE.volume, 0.55, 0, 1);
   private bassAverage = 0;
   private bassCooldown = 0;
+  private bassHitHold = 0;
+  private heldHitStrength = 0;
   private readonly bassState: BassAnalysis = {
     energy: 0, rollingAverage: 0, threshold: 0.055, hit: false, hitStrength: 0, playing: false, reset: false
   };
@@ -119,9 +123,11 @@ export class MusicPlayer {
       localStorage.setItem(STORAGE.repeat, this.repeat);
       this.renderModes();
     });
-    this.progress.addEventListener('input', () => {
-      if (Number.isFinite(this.audio.duration)) this.audio.currentTime = Number(this.progress.value) / 1000 * this.audio.duration;
-    });
+    this.progress.addEventListener('pointerdown', () => { this.seeking = true; });
+    this.progress.addEventListener('input', () => this.previewSeek());
+    this.progress.addEventListener('change', () => this.commitSeek());
+    this.progress.addEventListener('pointerup', () => this.commitSeek());
+    this.progress.addEventListener('pointercancel', () => { this.seeking = false; this.renderTimeline(); });
     this.volume.addEventListener('input', () => {
       this.musicVolume = Number(this.volume.value);
       if (this.musicGain) this.musicGain.gain.value = this.musicVolume;
@@ -149,7 +155,7 @@ export class MusicPlayer {
       this.renderTimeline();
     });
     this.audio.addEventListener('timeupdate', () => {
-      this.renderTimeline();
+      if (!this.seeking) this.renderTimeline();
       const second = Math.floor(this.audio.currentTime);
       if (second !== this.lastSavedSecond) {
         this.lastSavedSecond = second;
@@ -190,6 +196,12 @@ export class MusicPlayer {
     this.title.textContent = track.title;
     this.audio.src = new URL(track.src, document.baseURI).href;
     this.audio.load();
+    this.seeking = false;
+    this.pendingSeekSeconds = 0;
+    this.progress.value = '0';
+    this.elapsed.textContent = '0:00';
+    this.duration.textContent = '0:00';
+    this.lastSavedSecond = -1;
     this.resetBassDetector();
     localStorage.setItem(STORAGE.track, track.file);
     if (!restore) {
@@ -241,15 +253,16 @@ export class MusicPlayer {
     const state = this.bassState;
     state.reset = this.bassResetPending;
     this.bassResetPending = false;
-    state.hit = false;
-    state.hitStrength = 0;
+    this.bassHitHold = Math.max(0, this.bassHitHold - dt);
+    state.hit = this.bassHitHold > 0;
+    state.hitStrength = state.hit ? this.heldHitStrength : 0;
     state.playing = !this.audio.paused && !this.audio.ended && this.audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
     this.bassCooldown = Math.max(0, this.bassCooldown - dt);
     if (!state.playing || !this.analyser || !this.frequencyData || !this.audioContext) {
       state.energy *= Math.exp(-10 * dt);
       this.bassAverage *= Math.exp(-2.5 * dt);
       state.rollingAverage = this.bassAverage;
-      state.threshold = Math.max(0.055, this.bassAverage * 1.55);
+      state.threshold = Math.min(.92, Math.max(0.055, this.bassAverage * 1.3 + .025));
       return state;
     }
 
@@ -263,13 +276,15 @@ export class MusicPlayer {
       sumSquares += normalized * normalized;
     }
     const energy = Math.sqrt(sumSquares / Math.max(1, last - first + 1));
-    const threshold = Math.max(0.055, this.bassAverage * 1.5 + 0.018);
-    if (energy > threshold && energy > 0.095 && this.bassCooldown <= 0) {
+    const threshold = Math.min(.9, Math.max(0.055, this.bassAverage * 1.05 + 0.035));
+    if (energy > threshold && energy > 0.085 && this.bassCooldown <= 0) {
       state.hit = true;
-      state.hitStrength = Math.min(1, Math.max(0, (energy - threshold) / 0.32 + 0.18));
+      state.hitStrength = Math.min(1, Math.max(0, (energy - threshold) / 0.18 + 0.22));
+      this.heldHitStrength = state.hitStrength;
+      this.bassHitHold = .075;
       this.bassCooldown = 0.13;
     }
-    const averageRate = energy > this.bassAverage ? 1.4 : 0.7;
+    const averageRate = energy > this.bassAverage ? .68 : .38;
     this.bassAverage += (energy - this.bassAverage) * (1 - Math.exp(-averageRate * dt));
     state.energy = energy;
     state.rollingAverage = this.bassAverage;
@@ -289,7 +304,9 @@ export class MusicPlayer {
     this.source = this.audioContext.createMediaElementSource(this.audio);
     this.analyser = this.audioContext.createAnalyser();
     this.analyser.fftSize = 1024;
-    this.analyser.smoothingTimeConstant = 0.16;
+    this.analyser.smoothingTimeConstant = 0.08;
+    this.analyser.minDecibels = -90;
+    this.analyser.maxDecibels = -5;
     this.musicGain = this.audioContext.createGain();
     this.musicGain.gain.value = this.musicVolume;
     this.audio.volume = 1;
@@ -302,6 +319,8 @@ export class MusicPlayer {
   private resetBassDetector(): void {
     this.bassAverage = 0;
     this.bassCooldown = 0.22;
+    this.bassHitHold = 0;
+    this.heldHitStrength = 0;
     this.bassState.energy = 0;
     this.bassState.rollingAverage = 0;
     this.bassState.threshold = 0.055;
@@ -334,6 +353,26 @@ export class MusicPlayer {
     this.progress.value = duration > 0 ? String(Math.round(this.audio.currentTime / duration * 1000)) : '0';
     this.elapsed.textContent = this.formatTime(this.audio.currentTime);
     this.duration.textContent = this.formatTime(duration);
+  }
+
+  private previewSeek(): void {
+    const duration = this.audio.duration;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    this.seeking = true;
+    this.pendingSeekSeconds = Number(this.progress.value) / 1000 * duration;
+    this.elapsed.textContent = this.formatTime(this.pendingSeekSeconds);
+  }
+
+  private commitSeek(): void {
+    if (!this.seeking) return;
+    const duration = this.audio.duration;
+    if (Number.isFinite(duration) && duration > 0) {
+      const selectedTime = Math.min(duration, Math.max(0, this.pendingSeekSeconds));
+      this.audio.currentTime = selectedTime;
+      localStorage.setItem(STORAGE.position, selectedTime.toFixed(1));
+    }
+    this.seeking = false;
+    this.renderTimeline();
   }
 
   private renderModes(): void {

@@ -8,14 +8,14 @@ import type { GraphicsSettings } from '../config/GraphicsSettings';
 const skyMaterial = new ShaderMaterial({
   side: BackSide, depthWrite: false, fog: false,
   uniforms: {
-    topColor:{value:new Color(0x74adcb)}, horizonColor:{value:new Color(0xd8d5bd)},
+    topColor:{value:new Color(0x55afe2)}, horizonColor:{value:new Color(0xd9edf2)},
     nightTopColor:{value:new Color(0x010716)}, nightHorizonColor:{value:new Color(0x10233b)},
     sunColor:{value:new Color(0xffdc9b)}, sunDirection:{value:new Vector3(-.46,.57,-.68).normalize()},
     nightMix:{value:0}, elapsed:{value:0}, cloudsEnabled:{value:1}, cloudDensity:{value:.55},
     cloudCoverage:{value:.56}, cloudOpacity:{value:.62}, cloudSpeed:{value:.28}, cloudQuality:{value:4},
     sunGlare:{value:.45}, lensFlare:{value:.25}
   },
-  vertexShader:`varying vec3 vDirection;void main(){vDirection=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  vertexShader:`varying vec3 vDirection;void main(){vDirection=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`,
   fragmentShader:`
 varying vec3 vDirection;uniform vec3 topColor,horizonColor,nightTopColor,nightHorizonColor,sunColor,sunDirection;
 uniform float nightMix,elapsed,cloudsEnabled,cloudDensity,cloudCoverage,cloudOpacity,cloudSpeed,cloudQuality,sunGlare,lensFlare;
@@ -23,20 +23,20 @@ float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float v=0.,a=.54;for(int i=0;i<5;i++){v+=noise(p)*a*step(float(i)+.5,cloudQuality);p=p*2.03+17.1;a*=.48;}return v;}
 void main(){vec3 d=normalize(vDirection);float h=smoothstep(-.1,.72,d.y);vec3 day=mix(horizonColor,topColor,h),night=mix(nightHorizonColor,nightTopColor,h);vec3 c=mix(day,night,nightMix);
-float sd=max(dot(d,sunDirection),0.);float disk=smoothstep(.99972,.99991,sd)*(1.-nightMix);float glow=pow(sd,32.)*sunGlare*.22*(1.-nightMix);c+=sunColor*(disk*1.45+glow);
+float sd=max(dot(d,sunDirection),0.);float disk=smoothstep(.99955,.99988,sd)*(1.-nightMix);float glow=pow(sd,128.)*sunGlare*.3*(1.-nightMix);c+=sunColor*(disk*1.45+glow);
 float mask=smoothstep(.02,.22,d.y);vec2 uv=d.xz/max(.12,d.y+.28)*.72+vec2(elapsed*cloudSpeed*.006,elapsed*cloudSpeed*.002);float cloud=fbm(uv*1.35)+fbm(uv*.61+29.)*.34;cloud=smoothstep(cloudCoverage,cloudCoverage+.25,cloud)*cloudDensity*cloudsEnabled*mask;
 vec3 cloudDay=mix(vec3(.68,.72,.73),vec3(1.,.97,.89),max(sunDirection.y,0.)),cloudNight=vec3(.045,.065,.09);c=mix(c,mix(cloudDay,cloudNight,nightMix),cloud*cloudOpacity);
 vec2 cell=floor(d.xz/max(.06,d.y+.18)*420.);float star=step(.9965,hash(cell))*pow(max(d.y,0.),.45)*nightMix;c+=vec3(.72,.82,1.)*star;
-c+=vec3(1.,.72,.42)*pow(sd,8.)*lensFlare*.025*(1.-nightMix);gl_FragColor=vec4(c,1.);}`
+c+=vec3(1.,.76,.5)*pow(sd,320.)*lensFlare*.07*(1.-nightMix);gl_FragColor=vec4(c,1.);}`
 });
 
 export class Atmosphere {
   readonly group=new Group(); readonly sun=new DirectionalLight(0xffe5bd,2.15); exposure=1;
-  private readonly sky=new Mesh(new SphereGeometry(1100,28,16),skyMaterial);
+  private readonly sky=new Mesh(new SphereGeometry(1100,48,24),skyMaterial);
   private readonly hemisphere=new HemisphereLight(0xc8e1e5,0x4a4935,1.05);
   private readonly ambient=new AmbientLight(0xc8d0c2,.42);
   private readonly sunOffset=new Vector3(); private readonly sunDirection=new Vector3(-.46,.57,-.68).normalize(); private readonly targetSunDirection=new Vector3(); private readonly snappedAnchor=new Vector3();
-  private readonly shadowHelper:CameraHelper; private readonly fogDay=new Color(0xadc8c4); private readonly fogNight=new Color(0x071322); private readonly tempColor=new Color();
+  private readonly shadowHelper:CameraHelper; private readonly fogDay=new Color(0xb2d5df); private readonly fogNight=new Color(0x071322); private readonly tempColor=new Color();
   private settings:GraphicsSettings|null=null; private elapsed=0; private shadowRadius=60; private shadowMapSize=1024; private nightFactor=0; private daylight=1; private cloudOcclusion=0;
 
   constructor(private readonly scene:Scene,profile:GraphicsProfile){
@@ -64,11 +64,12 @@ export class Atmosphere {
     const angle=phase*Math.PI*2,elevation=Math.sin(angle),targetDaylight=MathUtils.smoothstep(elevation,-.15,.18);
     this.daylight=MathUtils.lerp(this.daylight,targetDaylight,1-Math.exp(-.65*Math.max(dt,.001)));this.nightFactor=1-this.daylight;const daylight=this.daylight;
     const azimuth=angle*.72-.8,horizontal=Math.sqrt(Math.max(0,1-elevation*elevation));this.targetSunDirection.set(Math.cos(azimuth)*horizontal,elevation,Math.sin(azimuth)*horizontal).normalize();
+    if(s?.timeMode==='day')this.targetSunDirection.set(-.22,.31,-.925).normalize();
     this.sunDirection.lerp(this.targetSunDirection,1-Math.exp(-.55*Math.max(dt,.001))).normalize();
-    this.cloudOcclusion=s?.clouds?MathUtils.clamp((s.cloudCoverage/100-.42)*.7+(Math.sin(this.elapsed*.021*s.cloudSpeed/30)+1)*.08,0,.52):0;
-    const direct=1-this.cloudOcclusion;this.sun.intensity=MathUtils.lerp(.035,2.15,daylight)*direct;
-    this.sun.color.setRGB(1,MathUtils.lerp(.52,.89,daylight),MathUtils.lerp(.34,.73,daylight));this.hemisphere.intensity=MathUtils.lerp(.22,1.05,daylight)*(1-this.cloudOcclusion*.24);
-    this.ambient.intensity=MathUtils.lerp(.28,.42,daylight);this.hemisphere.intensity=Math.max(this.hemisphere.intensity,.36);this.hemisphere.color.set(daylight>.35?0xc8e1e5:0x526b91);this.hemisphere.groundColor.set(daylight>.35?0x4a4935:0x111927);this.exposure=MathUtils.lerp(.82,1,daylight);
+    this.cloudOcclusion=s?.clouds?MathUtils.clamp((s.cloudCoverage/100-.46)*.48+(Math.sin(this.elapsed*.021*s.cloudSpeed/30)+1)*.055,0,.34):0;
+    const direct=1-this.cloudOcclusion;this.sun.intensity=MathUtils.lerp(.06,3.05,daylight)*direct;
+    this.sun.color.setRGB(1,MathUtils.lerp(.55,.94,daylight),MathUtils.lerp(.38,.84,daylight));this.hemisphere.intensity=MathUtils.lerp(.3,1.48,daylight)*(1-this.cloudOcclusion*.16);
+    this.ambient.intensity=MathUtils.lerp(.3,.6,daylight);this.hemisphere.intensity=Math.max(this.hemisphere.intensity,.4);this.hemisphere.color.set(daylight>.35?0xd6efff:0x526b91);this.hemisphere.groundColor.set(daylight>.35?0x5f604c:0x111927);this.exposure=MathUtils.lerp(.8,1.16,daylight);
     skyMaterial.uniforms.nightMix.value=this.nightFactor;skyMaterial.uniforms.elapsed.value=this.elapsed;skyMaterial.uniforms.sunDirection.value.copy(this.sunDirection);
     if(this.scene.fog instanceof Fog)this.scene.fog.color.copy(this.tempColor.copy(this.fogNight).lerp(this.fogDay,daylight));if(this.scene.background instanceof Color)this.scene.background.copy(this.tempColor);
     this.sky.position.copy(position);const units=this.shadowRadius*2/this.shadowMapSize;this.snappedAnchor.set(Math.round(position.x/units)*units,position.y,Math.round(position.z/units)*units);
