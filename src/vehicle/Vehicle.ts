@@ -1,4 +1,5 @@
-import { Group, MathUtils, Vector3 } from 'three';
+import { Group, MathUtils, Object3D, SpotLight, Vector3 } from 'three';
+import type { GraphicsSettings } from '../config/GraphicsSettings';
 import { CONFIG, VEHICLE_CONFIG } from '../config/gameConfig';
 import type { GroundSurface, RoadGenerator, RoadProjection, RoadSample } from '../world/RoadGenerator';
 import type { VehicleControls } from './VehicleControls';
@@ -49,18 +50,22 @@ export class Vehicle implements VehicleState {
   private shiftJoltTime = 0;
   private shiftJoltDirection = 0;
   private backfirePending = 0;
+  private brakeIntensity = 0;
+  private readonly headlights: SpotLight[] = [];
 
   constructor(private readonly road: RoadGenerator) {
     this.projection = road.createProjection();
     this.resetSample = road.createSample();
     this.group.add(this.visualRoot);
     this.visualRoot.add(this.vehicleModel.group);
+    this.createHeadlights();
     this.reset(0);
     this.placeAtStartParking();
   }
 
   update(dt: number, control: VehicleControls): void {
     const config = VEHICLE_CONFIG;
+    this.brakeIntensity = control.brake;
     this.getForwardVector(this.forward);
     this.getRightVector(this.right);
     this.longitudinalVelocity = this.velocity.dot(this.forward);
@@ -225,6 +230,26 @@ export class Vehicle implements VehicleState {
     const intensity = this.backfirePending;
     this.backfirePending = 0;
     return intensity;
+  }
+
+  updateLighting(nightFactor: number, settings: GraphicsSettings): void {
+    this.vehicleModel.setNightLighting(nightFactor, this.brakeIntensity);
+    for (const light of this.headlights) {
+      light.visible = nightFactor > .08;
+      light.intensity = nightFactor * 38;
+      light.distance = settings.headlightDistance;
+      light.castShadow = settings.shadows && settings.headlightShadows;
+    }
+  }
+
+  private createHeadlights(): void {
+    for (const x of [-.61,.61]) {
+      const light = new SpotLight(0xffe6bd,0,85,Math.PI*.105,.48,1.25);
+      light.position.set(x,.38,-2.5); light.castShadow=false;
+      light.shadow.mapSize.set(512,512); light.shadow.camera.near=.8; light.shadow.camera.far=110;
+      const target = new Object3D(); target.position.set(x,-.45,-34);
+      this.vehicleModel.group.add(light,target); light.target=target; this.headlights.push(light);
+    }
   }
 
   private placeAtStartParking(): void {

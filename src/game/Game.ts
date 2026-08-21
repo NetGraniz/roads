@@ -1,12 +1,20 @@
 import {
-  ACESFilmicToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer
+  ACESFilmicToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector2, WebGLRenderer
 } from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { AudioEngine, runAudioMixProbe } from '../audio/AudioEngine';
-import { MusicPlayer } from '../audio/MusicPlayer';
-import { CONFIG, GRAPHICS_PROFILES, IS_COARSE_POINTER, detectGraphicsQuality, type GraphicsQuality } from '../config/gameConfig';
+import { MusicPlayer, type BassAnalysis } from '../audio/MusicPlayer';
+import { CONFIG, GRAPHICS_PROFILES } from '../config/gameConfig';
+import { loadGraphicsSettings, type GraphicsSettings } from '../config/GraphicsSettings';
 import { mpsToKmh } from '../config/speedUnits';
 import { InputManager } from '../input/InputManager';
 import { UI } from '../ui/UI';
+import { GraphicsMenu } from '../ui/GraphicsMenu';
 import { AutopilotController } from '../vehicle/AutopilotController';
 import { CruiseController, runCruiseControllerProbe } from '../vehicle/CruiseController';
 import { Vehicle } from '../vehicle/Vehicle';
@@ -22,19 +30,26 @@ import { createVehicleEnvironment } from './VehicleEnvironment';
 
 export class Game {
   private readonly scene = new Scene();
-  private readonly renderer = new WebGLRenderer({ antialias: !IS_COARSE_POINTER, powerPreference: 'high-performance' });
+  private readonly renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   private readonly camera = new PerspectiveCamera(CONFIG.camera.baseFov, innerWidth / innerHeight, 0.1, CONFIG.camera.far);
-  private quality: GraphicsQuality = detectGraphicsQuality();
+  private settings: GraphicsSettings = loadGraphicsSettings();
   private readonly world = new InfiniteWorld();
   private readonly vehicle = new Vehicle(this.world.road);
   private readonly odometer = new Odometer(this.vehicle.position);
-  private readonly atmosphere = new Atmosphere(this.scene, GRAPHICS_PROFILES[this.quality]);
+  private readonly atmosphere = new Atmosphere(this.scene, GRAPHICS_PROFILES.medium);
   private readonly cameraController = new CameraController(this.camera, this.world.road);
   private readonly autopilot = new AutopilotController(this.world.road);
   private readonly cruise = new CruiseController();
   private readonly audio = new AudioEngine();
   private readonly ui: UI;
+  private readonly music: MusicPlayer;
+  private readonly graphicsMenu: GraphicsMenu;
   private readonly input: InputManager;
+  private readonly composer = new EffectComposer(this.renderer);
+  private readonly renderPass = new RenderPass(this.scene, this.camera);
+  private readonly bloomPass = new UnrealBloomPass(new Vector2(innerWidth, innerHeight), .22, .35, .87);
+  private readonly ssaoPass = new SSAOPass(this.scene, this.camera, innerWidth, innerHeight);
+  private readonly fxaaPass = new ShaderPass(FXAAShader);
   private readonly autopilotControl: VehicleControls = { throttle: 0, brake: 0, steering: 0 };
   private readonly debugInspection = import.meta.env.DEV && new URLSearchParams(location.search).has('debugDistance');
   private started = false;
@@ -45,6 +60,7 @@ export class Game {
   private diagnosticsTimer = 0;
   private smoothedFps = 60;
   private worldInvariantFailures = 0;
+  private readonly lastBass: BassAnalysis = { energy: 0, rollingAverage: 0, threshold: .055, hit: false, hitStrength: 0, playing: false, reset: false };
 
   constructor(root: HTMLElement) {
     const query = new URLSearchParams(location.search);
@@ -59,11 +75,13 @@ export class Game {
     this.ui = new UI(root, {
       start: () => this.start(), toggleAuto: () => this.toggleAuto(), reset: () => this.reset(),
       toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle(this.vehicle),
-      setQuality: (quality) => this.setQuality(quality), toggleCruise: () => this.toggleCruise(),
+      toggleGraphics: () => this.graphicsMenu.toggle(), toggleCruise: () => this.toggleCruise(),
       adjustCruise: (deltaKph) => this.cruise.adjustTargetKph(deltaKph),
       setCruiseTarget: (targetKph) => this.cruise.setTargetKph(targetKph)
     });
-    new MusicPlayer(root);
+    this.music = new MusicPlayer(root);
+    this.graphicsMenu = new GraphicsMenu(root, (settings, heavy) => this.applyGraphics(settings, heavy));
+    this.settings = this.graphicsMenu.settings;
     this.input = new InputManager({
       toggleAutopilot: () => this.toggleAuto(), reset: () => this.reset(), toggleMute: () => this.toggleMute(),
       toggleCamera: () => this.cameraController.toggle(this.vehicle), toggleDebug: () => this.toggleDebug(),
@@ -75,11 +93,15 @@ export class Game {
     this.input.bindTouch(this.ui.steering, this.ui.throttle, this.ui.brake);
     this.setupScene();
     if (import.meta.env.DEV && query.has('vehicleSilhouette')) this.vehicle.setVehicleSilhouette(true);
-    this.ui.setQuality(this.quality);
     const host = document.getElementById('canvas-host');
     if (!host) throw new Error('Canvas host missing');
     host.appendChild(this.renderer.domElement);
+    this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.ssaoPass);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(this.fxaaPass);
     this.cameraController.bindOrbitControls(this.renderer.domElement);
+    this.applyGraphics(this.settings, true);
     this.world.update(this.vehicle.roadDistance, true);
     this.cameraController.snapTo(this.vehicle);
     const diagnostics = this.world.getDebugStats();
@@ -108,6 +130,7 @@ export class Game {
       const odometerProbe = runOdometerProbe();
       this.renderer.domElement.dataset.odometerProbe = odometerProbe.passed ? 'passed' : 'failed';
       this.renderer.domElement.dataset.odometerResults = JSON.stringify(odometerProbe);
+      this.renderer.domElement.dataset.densityStabilityProbe = this.world.runDensityStabilityProbe() ? 'passed' : 'failed';
     }
     addEventListener('resize', this.onResize);
     addEventListener('pagehide', () => this.odometer.flush());
@@ -120,23 +143,26 @@ export class Game {
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
+    this.renderer.info.autoReset = false;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.scene.environment = createVehicleEnvironment(this.renderer);
-    this.applyQuality();
+    this.world.setQuality(GRAPHICS_PROFILES.medium);
   }
 
-  private setQuality(quality: GraphicsQuality): void {
-    this.quality = quality;
-    localStorage.setItem('quiet-mile-quality', quality);
-    this.applyQuality();
-    this.ui.setQuality(quality);
-  }
-
-  private applyQuality(): void {
-    const profile = GRAPHICS_PROFILES[this.quality];
-    this.renderer.shadowMap.enabled = profile.shadows;
-    this.atmosphere.applyProfile(profile, this.scene);
-    this.world.setQuality(profile);
+  private applyGraphics(settings: GraphicsSettings, heavy: boolean): void {
+    this.settings = settings;
+    this.renderer.shadowMap.enabled = settings.shadows;
+    this.camera.far = settings.drawDistance + 220;
+    this.camera.updateProjectionMatrix();
+    this.atmosphere.applySettings(settings);
+    this.cameraController.setEffects(settings);
+    this.ssaoPass.enabled = settings.ambientOcclusion;
+    this.ssaoPass.kernelRadius = 8;
+    this.ssaoPass.minDistance = .003;
+    this.ssaoPass.maxDistance = .12;
+    this.bloomPass.enabled = settings.bloom;
+    this.fxaaPass.enabled = settings.antiAliasing;
+    if (heavy) this.world.setManualSettings(settings);
     this.onResize();
   }
 
@@ -168,11 +194,10 @@ export class Game {
   }
   private toggleMute(): void { this.ui.setMuted(this.audio.toggleMute()); }
   private toggleDebug(): void {
-    if (!import.meta.env.DEV) return;
     this.debugEnabled = !this.debugEnabled;
     this.ui.setDebug(this.debugEnabled || this.vegetationDebugEnabled);
-    this.world.setDebugEnabled(this.debugEnabled);
-    this.atmosphere.setDebugEnabled(this.debugEnabled);
+    this.world.setDebugEnabled(import.meta.env.DEV && this.debugEnabled);
+    this.atmosphere.setDebugEnabled(import.meta.env.DEV && this.debugEnabled);
   }
   private toggleVegetationDebug(): void {
     if (!import.meta.env.DEV) return;
@@ -205,15 +230,22 @@ export class Game {
         this.accumulator -= CONFIG.physics.fixedDt;
       }
     }
-    this.cameraController.update(frameDelta, this.vehicle);
-    this.atmosphere.update(this.vehicle.position);
+    const bass = this.music.updateBass(frameDelta);
+    Object.assign(this.lastBass, bass);
+    this.cameraController.update(frameDelta, this.vehicle, bass);
+    this.atmosphere.update(this.vehicle.position, frameDelta);
+    this.renderer.toneMappingExposure = this.atmosphere.exposure;
+    this.vehicle.updateLighting(this.atmosphere.getNightFactor(), this.settings);
     proceduralVegetationFactory.updateWind(time * 0.001);
     this.audio.update(this.vehicle.speed, !this.vehicle.onRoad, this.vehicle.rpm);
     const odometer = this.odometer.state;
     this.ui.update(this.vehicle.speed, this.autopilot.enabled, this.cruise.state, this.vehicle.gear, this.vehicle.rpm,
       odometer.tripMeters, odometer.totalMeters);
+    const speedEffect = Math.max(0, Math.min(1, (Math.abs(this.vehicle.speed) - 100 / 3.6) / (375 / 3.6 - 100 / 3.6)));
+    this.ui.setSpeedStreaks(speedEffect * this.settings.speedStreaks / 100 * this.settings.speedEffectsMaster / 100);
     this.updateDiagnostics(frameDelta);
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.info.reset();
+    this.composer.render(frameDelta);
   };
 
   private physicsStep(dt: number): void {
@@ -292,6 +324,7 @@ export class Game {
     this.renderer.domElement.dataset.drawCalls = this.renderer.info.render.calls.toString();
     this.renderer.domElement.dataset.renderTriangles = this.renderer.info.render.triangles.toString();
     this.renderer.domElement.dataset.fps = this.smoothedFps.toFixed(1);
+    this.renderer.domElement.dataset.frameTime = (1000 / Math.max(1, this.smoothedFps)).toFixed(2);
     this.renderer.domElement.dataset.geometries = this.renderer.info.memory.geometries.toString();
     this.renderer.domElement.dataset.textures = this.renderer.info.memory.textures.toString();
     this.renderer.domElement.dataset.roadsideFeatures = stats.roadsideFeatures.toString();
@@ -300,11 +333,19 @@ export class Game {
     this.renderer.domElement.dataset.cruiseAccelerating = this.cruise.accelerating ? 'true' : 'false';
     this.renderer.domElement.dataset.gear = this.vehicle.gear.toString();
     this.renderer.domElement.dataset.rpm = Math.round(this.vehicle.rpm).toString();
-    if (!import.meta.env.DEV || (!this.debugEnabled && !this.vegetationDebugEnabled)) return;
+    this.renderer.domElement.dataset.renderScale = String(this.settings.renderScale);
+    this.renderer.domElement.dataset.drawDistance = String(this.settings.drawDistance);
+    this.renderer.domElement.dataset.shadowResolution = String(this.settings.shadowResolution);
+    this.renderer.domElement.dataset.bassEnergy = this.lastBass.energy.toFixed(4);
+    this.renderer.domElement.dataset.bassAverage = this.lastBass.rollingAverage.toFixed(4);
+    this.renderer.domElement.dataset.bassThreshold = this.lastBass.threshold.toFixed(4);
+    this.renderer.domElement.dataset.bassHit = this.lastBass.hit ? 'true' : 'false';
+    this.renderer.domElement.dataset.bassCameraOffset = cameraState.bassCameraOffset.toFixed(4);
+    if (!this.debugEnabled && !this.vegetationDebugEnabled) return;
     if (this.vegetationDebugEnabled) {
       const triangleRange = proceduralVegetationFactory.getTriangleSummary();
       this.ui.updateDebug([
-        `VEGETATION DEBUG (F7)  FPS ${this.smoothedFps.toFixed(0)}  QUALITY ${this.quality.toUpperCase()}`,
+        `VEGETATION DEBUG (F7)  FPS ${this.smoothedFps.toFixed(0)}  MANUAL GRAPHICS`,
         `INSTANCES ${stats.vegetationInstances}  TREES N/M/F ${stats.treesNear}/${stats.treesMid}/${stats.treesFar}`,
         `SHRUBS ${stats.shrubs}  FERNS ${stats.ferns}  GRASS ${stats.grassPlants}`,
         `TREE TRIANGLES N ${triangleRange.nearTreeMin}-${triangleRange.nearTreeMax}`,
@@ -316,7 +357,7 @@ export class Game {
       return;
     }
     this.ui.updateDebug([
-      `FPS ${this.smoothedFps.toFixed(0)}  SPEED ${mpsToKmh(this.vehicle.speed).toFixed(1)} km/h`,
+      `FPS ${this.smoothedFps.toFixed(0)}  FRAME ${(1000/Math.max(1,this.smoothedFps)).toFixed(1)} ms  SPEED ${mpsToKmh(this.vehicle.speed).toFixed(1)} km/h`,
       `POS ${this.vehicle.position.x.toFixed(1)}, ${this.vehicle.position.y.toFixed(1)}, ${this.vehicle.position.z.toFixed(1)}`,
       `ROAD ${this.vehicle.roadDistance.toFixed(1)}  CHUNK ${this.vehicle.currentChunkIndex}`,
       `LATERAL ${this.vehicle.lateralDistance.toFixed(2)}  HEADING ${this.vehicle.heading.toFixed(3)}`,
@@ -331,7 +372,10 @@ export class Game {
       `SUN ${shadowState.sun.x.toFixed(1)}, ${shadowState.sun.y.toFixed(1)}, ${shadowState.sun.z.toFixed(1)}  TARGET ${shadowState.target.x.toFixed(1)}, ${shadowState.target.y.toFixed(1)}, ${shadowState.target.z.toFixed(1)}`,
       `SHADOW ${shadowState.bounds}  INSPECT ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)  WIREFRAME F6`,
       `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`,
-      `GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}  QUALITY ${this.quality.toUpperCase()}`,
+      `GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}`,
+      `RENDER ${(this.settings.renderScale*100).toFixed(0)}%  DRAW ${this.settings.drawDistance}m  SHADOW ${this.settings.shadowResolution}`,
+      `BASS E ${this.lastBass.energy.toFixed(3)}  AVG ${this.lastBass.rollingAverage.toFixed(3)}  THR ${this.lastBass.threshold.toFixed(3)}  HIT ${this.lastBass.hit?'YES':'NO'}`,
+      `BASS CAMERA ${cameraState.bassCameraOffset.toFixed(3)}m  SPEED OFFSET ${cameraState.speedCameraOffset.toFixed(3)}m`,
       `CAR ${this.vehicle.getVisualTriangleCount()} TRIANGLES`
     ].join('\n'));
   }
@@ -356,8 +400,15 @@ export class Game {
   }
   private onResize = (): void => {
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, GRAPHICS_PROFILES[this.quality].pixelRatio));
+    const requested = devicePixelRatio * this.settings.renderScale;
+    const framebufferLimit = Math.min(4096 / Math.max(1, innerWidth), 4096 / Math.max(1, innerHeight));
+    const pixelRatio = Math.max(.5, Math.min(2.5, requested, framebufferLimit));
+    this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(innerWidth, innerHeight, false);
+    this.composer.setPixelRatio(pixelRatio);
+    this.composer.setSize(innerWidth, innerHeight);
+    const resolution = this.fxaaPass.material.uniforms.resolution.value;
+    resolution.set(1 / (innerWidth * pixelRatio), 1 / (innerHeight * pixelRatio));
   };
 
   getDiagnostics(): { chunks: number; sceneObjects: number; seed: number; roadDistance: number; currentChunk: number } {

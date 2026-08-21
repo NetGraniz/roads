@@ -4,6 +4,7 @@ import { RoadGenerator } from './RoadGenerator';
 import { StartArea } from './StartArea';
 import { proceduralVegetationFactory } from './ProceduralVegetationFactory';
 import { WorldChunk } from './WorldChunk';
+import type { GraphicsSettings } from '../config/GraphicsSettings';
 
 export interface WorldDebugStats {
   chunks: number;
@@ -39,6 +40,10 @@ export class InfiniteWorld {
   private debugEnabled = false;
   private profile: GraphicsProfile | null = null;
   private lastProbeFailure = '';
+  private chunksAhead: number = CONFIG.world.chunksAhead;
+  private chunksBehind: number = CONFIG.world.chunksBehind;
+  private manualSettings: GraphicsSettings | null = null;
+  private lastRoadDistance = 0;
 
   constructor() {
     this.group.add(this.startArea.group, this.debugGroup);
@@ -46,11 +51,12 @@ export class InfiniteWorld {
   }
 
   update(roadDistance: number, force = false): void {
+    this.lastRoadDistance = roadDistance;
     const current = Math.max(0, Math.floor(roadDistance / CONFIG.road.chunkLength));
     if (!force && current === this.centerChunk) return;
     this.centerChunk = current;
-    this.activeStart = Math.max(0, current - CONFIG.world.chunksBehind);
-    this.activeEnd = current + CONFIG.world.chunksAhead;
+    this.activeStart = Math.max(0, current - this.chunksBehind);
+    this.activeEnd = current + this.chunksAhead;
 
     // Transaction phase 1: complete the safety range before releasing anything.
     this.ensureRequiredChunks(this.activeStart, this.activeEnd, force);
@@ -76,7 +82,33 @@ export class InfiniteWorld {
     if (Number.isFinite(this.centerChunk)) this.update(this.centerChunk * CONFIG.road.chunkLength, true);
   }
 
+  setManualSettings(settings: GraphicsSettings): void {
+    this.manualSettings = settings;
+    this.chunksAhead = Math.max(CONFIG.world.chunksAhead, Math.ceil(settings.drawDistance / CONFIG.road.chunkLength) + 2);
+    this.chunksBehind = Math.max(CONFIG.world.chunksBehind, Math.ceil(settings.drawDistance * 0.32 / CONFIG.road.chunkLength));
+    for (const chunk of this.activeChunks.values()) chunk.setManualSettings(settings);
+    for (const chunk of this.pool) chunk.setManualSettings(settings);
+    this.update(this.lastRoadDistance, true);
+  }
+
   hasChunk(index: number): boolean { return this.activeChunks.has(index); }
+
+  runDensityStabilityProbe(): boolean {
+    if (!this.manualSettings || this.activeChunks.size === 0) return false;
+    const original = this.manualSettings;
+    const chunk = this.activeChunks.values().next().value as WorldChunk | undefined;
+    if (!chunk) return false;
+    const base = chunk.getVegetationLogicalPositions();
+    const dense: GraphicsSettings = { ...original, vegetationDensity: 300, treeDensity: 300, bushDensity: 300, grassDensity: 300 };
+    const chunkIndex = chunk.index;
+    chunk.setManualSettings(dense);
+    chunk.update(chunkIndex, true);
+    const expanded = chunk.getVegetationLogicalPositions();
+    const stable = base.length > 0 && base.every((value, index) => Math.abs(value - expanded[index]) < .001);
+    chunk.setManualSettings(original);
+    chunk.update(chunkIndex, true);
+    return stable && expanded.length >= base.length;
+  }
 
   setDebugEnabled(enabled: boolean): void {
     this.debugEnabled = enabled;
@@ -192,6 +224,7 @@ export class InfiniteWorld {
     const chunk = this.pool.pop() ?? new WorldChunk(this.road, proceduralVegetationFactory);
     chunk.group.visible = true;
     if (this.profile) chunk.setQuality(this.profile);
+    if (this.manualSettings) chunk.setManualSettings(this.manualSettings);
     return chunk;
   }
 

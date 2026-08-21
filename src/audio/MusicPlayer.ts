@@ -11,6 +11,16 @@ interface MusicManifest {
 
 type RepeatMode = 'off' | 'all' | 'one';
 
+export interface BassAnalysis {
+  energy: number;
+  rollingAverage: number;
+  threshold: number;
+  hit: boolean;
+  hitStrength: number;
+  playing: boolean;
+  reset: boolean;
+}
+
 const STORAGE = {
   volume: 'quiet-mile.music.volume',
   shuffle: 'quiet-mile.music.shuffle',
@@ -37,6 +47,18 @@ export class MusicPlayer {
   private repeat = this.readRepeat();
   private restorePosition = 0;
   private lastSavedSecond = -1;
+  private audioContext: AudioContext | null = null;
+  private source: MediaElementAudioSourceNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private musicGain: GainNode | null = null;
+  private frequencyData: Uint8Array<ArrayBuffer> | null = null;
+  private musicVolume = this.readNumber(STORAGE.volume, 0.55, 0, 1);
+  private bassAverage = 0;
+  private bassCooldown = 0;
+  private readonly bassState: BassAnalysis = {
+    energy: 0, rollingAverage: 0, threshold: 0.055, hit: false, hitStrength: 0, playing: false, reset: false
+  };
+  private bassResetPending = false;
 
   constructor(root: HTMLElement) {
     this.panel = document.createElement('section');
@@ -76,8 +98,8 @@ export class MusicPlayer {
     this.repeatButton = this.required('.music-repeat');
     this.list = this.required('.music-list');
     this.audio.preload = 'metadata';
-    this.audio.volume = this.readNumber(STORAGE.volume, 0.55, 0, 1);
-    this.volume.value = this.audio.volume.toString();
+    this.audio.volume = this.musicVolume;
+    this.volume.value = this.musicVolume.toString();
     this.bindEvents();
     this.renderModes();
     void this.loadManifest();
@@ -101,7 +123,9 @@ export class MusicPlayer {
       if (Number.isFinite(this.audio.duration)) this.audio.currentTime = Number(this.progress.value) / 1000 * this.audio.duration;
     });
     this.volume.addEventListener('input', () => {
-      this.audio.volume = Number(this.volume.value);
+      this.musicVolume = Number(this.volume.value);
+      if (this.musicGain) this.musicGain.gain.value = this.musicVolume;
+      else this.audio.volume = this.musicVolume;
       localStorage.setItem(STORAGE.volume, this.volume.value);
     });
     const collapse = this.required<HTMLButtonElement>('.music-collapse');
@@ -166,18 +190,19 @@ export class MusicPlayer {
     this.title.textContent = track.title;
     this.audio.src = new URL(track.src, document.baseURI).href;
     this.audio.load();
+    this.resetBassDetector();
     localStorage.setItem(STORAGE.track, track.file);
     if (!restore) {
       this.restorePosition = 0;
       localStorage.setItem(STORAGE.position, '0');
     }
     this.renderList();
-    if (play) void this.audio.play().catch(() => this.renderPlayback());
+    if (play) void this.play().catch(() => this.renderPlayback());
   }
 
   private async togglePlay(): Promise<void> {
     if (this.tracks.length === 0) return;
-    if (this.audio.paused) await this.audio.play().catch(() => undefined);
+    if (this.audio.paused) await this.play().catch(() => undefined);
     else this.audio.pause();
     this.renderPlayback();
   }
@@ -203,13 +228,86 @@ export class MusicPlayer {
   private onEnded(): void {
     if (this.repeat === 'one') {
       this.audio.currentTime = 0;
-      void this.audio.play();
+      void this.play();
     } else if (this.currentIndex < this.tracks.length - 1 || this.repeat === 'all' || this.shuffle) {
       this.next(true);
     } else {
       this.audio.currentTime = 0;
       this.renderPlayback();
     }
+  }
+
+  updateBass(dt: number): BassAnalysis {
+    const state = this.bassState;
+    state.reset = this.bassResetPending;
+    this.bassResetPending = false;
+    state.hit = false;
+    state.hitStrength = 0;
+    state.playing = !this.audio.paused && !this.audio.ended && this.audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    this.bassCooldown = Math.max(0, this.bassCooldown - dt);
+    if (!state.playing || !this.analyser || !this.frequencyData || !this.audioContext) {
+      state.energy *= Math.exp(-10 * dt);
+      this.bassAverage *= Math.exp(-2.5 * dt);
+      state.rollingAverage = this.bassAverage;
+      state.threshold = Math.max(0.055, this.bassAverage * 1.55);
+      return state;
+    }
+
+    this.analyser.getByteFrequencyData(this.frequencyData);
+    const hzPerBin = this.audioContext.sampleRate / this.analyser.fftSize;
+    const first = Math.max(1, Math.floor(40 / hzPerBin));
+    const last = Math.min(this.frequencyData.length - 1, Math.ceil(160 / hzPerBin));
+    let sumSquares = 0;
+    for (let index = first; index <= last; index++) {
+      const normalized = this.frequencyData[index] / 255;
+      sumSquares += normalized * normalized;
+    }
+    const energy = Math.sqrt(sumSquares / Math.max(1, last - first + 1));
+    const threshold = Math.max(0.055, this.bassAverage * 1.5 + 0.018);
+    if (energy > threshold && energy > 0.095 && this.bassCooldown <= 0) {
+      state.hit = true;
+      state.hitStrength = Math.min(1, Math.max(0, (energy - threshold) / 0.32 + 0.18));
+      this.bassCooldown = 0.13;
+    }
+    const averageRate = energy > this.bassAverage ? 1.4 : 0.7;
+    this.bassAverage += (energy - this.bassAverage) * (1 - Math.exp(-averageRate * dt));
+    state.energy = energy;
+    state.rollingAverage = this.bassAverage;
+    state.threshold = threshold;
+    return state;
+  }
+
+  private async play(): Promise<void> {
+    this.ensureAudioGraph();
+    if (this.audioContext?.state === 'suspended') void this.audioContext.resume();
+    await this.audio.play();
+  }
+
+  private ensureAudioGraph(): void {
+    if (this.source) return;
+    this.audioContext = new AudioContext();
+    this.source = this.audioContext.createMediaElementSource(this.audio);
+    this.analyser = this.audioContext.createAnalyser();
+    this.analyser.fftSize = 1024;
+    this.analyser.smoothingTimeConstant = 0.16;
+    this.musicGain = this.audioContext.createGain();
+    this.musicGain.gain.value = this.musicVolume;
+    this.audio.volume = 1;
+    this.source.connect(this.analyser);
+    this.analyser.connect(this.musicGain);
+    this.musicGain.connect(this.audioContext.destination);
+    this.frequencyData = new Uint8Array(this.analyser.frequencyBinCount);
+  }
+
+  private resetBassDetector(): void {
+    this.bassAverage = 0;
+    this.bassCooldown = 0.22;
+    this.bassState.energy = 0;
+    this.bassState.rollingAverage = 0;
+    this.bassState.threshold = 0.055;
+    this.bassState.hit = false;
+    this.bassState.hitStrength = 0;
+    this.bassResetPending = true;
   }
 
   private renderList(): void {

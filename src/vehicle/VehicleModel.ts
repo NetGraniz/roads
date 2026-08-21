@@ -36,7 +36,7 @@ const brakeMaterial = new MeshStandardMaterial({ color: 0x555b5b, metalness: 0.7
 const caliperMaterial = new MeshStandardMaterial({ color: 0x8d291c, metalness: 0.2, roughness: 0.5 });
 const interiorMaterial = new MeshStandardMaterial({ color: 0x171514, roughness: 0.8 });
 const upholsteryMaterial = new MeshStandardMaterial({ color: 0x352d29, roughness: 0.72 });
-const gaugeMaterial = new MeshStandardMaterial({ color: 0x060707, metalness: 0.12, roughness: 0.35 });
+const gaugeMaterial = new MeshStandardMaterial({ color: 0x060707, metalness: 0.12, roughness: 0.35, emissive: 0x7ba6a2, emissiveIntensity: 0 });
 const glassMaterial = new MeshPhysicalMaterial({
   color: 0x20383d, metalness: 0, roughness: 0.1, transmission: 0.18,
   transparent: true, opacity: 0.62, clearcoat: 0.8, clearcoatRoughness: 0.08,
@@ -296,6 +296,12 @@ export class VehicleModel {
     this.buildUndercarriage();
     this.buildContactShadow();
     this.triangleCount = this.countTriangles(this.group);
+  }
+
+  setNightLighting(nightFactor: number, braking: number): void {
+    headlightLensMaterial.emissiveIntensity = .25 + nightFactor * 4.2;
+    tailLensMaterial.emissiveIntensity = .45 + nightFactor * 2.2 + braking * 3.5;
+    gaugeMaterial.emissiveIntensity = nightFactor * .85;
   }
 
   private buildBody(): void {

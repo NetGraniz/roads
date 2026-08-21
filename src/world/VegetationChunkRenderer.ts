@@ -4,6 +4,7 @@ import { hash01 } from './SeededRandom';
 import type { RoadGenerator, RoadSample } from './RoadGenerator';
 import type { RoadsideFeature } from './RoadsideFeature';
 import type { GroundLodVariant, ProceduralVegetationFactory, TreeLodVariant, VegetationGeometry } from './ProceduralVegetationFactory';
+import type { GraphicsSettings } from '../config/GraphicsSettings';
 
 interface TreeBatch {
   variant: TreeLodVariant; near: InstancedMesh; mid: InstancedMesh; far: InstancedMesh; count: number;
@@ -34,6 +35,10 @@ export class VegetationChunkRenderer {
   private readonly sample: RoadSample;
   private readonly logicalPositions: number[] = [];
   private vegetationScale = 1;
+  private treeScale = 1;
+  private bushScale = 1;
+  private grassScale = 1;
+  private vegetationLodChunks = 7;
   private shadows = true;
   private quality: GraphicsProfile['quality'] = 'high';
   private index = 0;
@@ -44,13 +49,13 @@ export class VegetationChunkRenderer {
     factory: ProceduralVegetationFactory) {
     this.sample = road.sample(0);
     const catalog = factory.catalog;
-    const treeCapacity = CONFIG.world.treeDensity + CONFIG.world.forestWallDensity;
+    const treeCapacity = (CONFIG.world.treeDensity + CONFIG.world.forestWallDensity) * 3;
     this.trees = catalog.trees.map((variant) => ({ variant,
       near: this.createMesh(variant.near, treeCapacity), mid: this.createMesh(variant.mid, treeCapacity),
       far: this.createMesh(variant.far, treeCapacity), count: 0 }));
-    this.shrubs = catalog.shrubs.map((variant) => this.createGroundBatch(variant, CONFIG.world.bushDensity));
-    this.ferns = catalog.ferns.map((variant) => this.createGroundBatch(variant, CONFIG.world.fernDensity));
-    this.grass = catalog.grass.map((variant) => this.createGroundBatch(variant, CONFIG.world.grassDensity));
+    this.shrubs = catalog.shrubs.map((variant) => this.createGroundBatch(variant, CONFIG.world.bushDensity * 3));
+    this.ferns = catalog.ferns.map((variant) => this.createGroundBatch(variant, CONFIG.world.fernDensity * 3));
+    this.grass = catalog.grass.map((variant) => this.createGroundBatch(variant, CONFIG.world.grassDensity * 3));
     this.dead = catalog.dead.map((variant) => this.createGroundBatch(variant, 2));
     for (const batch of this.trees) this.group.add(batch.near, batch.mid, batch.far);
     for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead]) this.group.add(batch.near, batch.mid);
@@ -62,11 +67,21 @@ export class VegetationChunkRenderer {
     return changed;
   }
 
+  setManualSettings(settings: GraphicsSettings): void {
+    const master = settings.vegetationDensity / 100;
+    this.vegetationScale = 1;
+    this.treeScale = Math.min(3, master * settings.treeDensity / 100);
+    this.bushScale = Math.min(3, master * settings.bushDensity / 100);
+    this.grassScale = Math.min(3, master * settings.grassDensity / 100);
+    this.shadows = settings.shadows && settings.vegetationShadows;
+    this.vegetationLodChunks = Math.max(1, Math.ceil(settings.vegetationDistance / CONFIG.road.chunkLength));
+  }
+
   setLod(distanceInChunks: number): void {
     const stagger = hash01(this.road.seed + 501, this.index, 0);
     const nearLimit = stagger > 0.72 ? 1 : 0;
     const midLimit = 2 + (stagger > 0.45 ? 1 : 0);
-    this.lod = distanceInChunks <= nearLimit ? 'near' : distanceInChunks <= midLimit ? 'mid' : distanceInChunks <= 7 ? 'far' : 'hidden';
+    this.lod = distanceInChunks <= nearLimit ? 'near' : distanceInChunks <= midLimit ? 'mid' : distanceInChunks <= this.vegetationLodChunks ? 'far' : 'hidden';
     for (let variantIndex = 0; variantIndex < this.trees.length; variantIndex++) {
       const batch = this.trees[variantIndex];
       const variantShift = hash01(this.road.seed + 907, this.index, variantIndex);
@@ -74,7 +89,7 @@ export class VegetationChunkRenderer {
       const localMid = midLimit + (variantShift > 0.58 ? 1 : 0);
       batch.near.visible = distanceInChunks <= localNear;
       batch.mid.visible = distanceInChunks > localNear && distanceInChunks <= localMid;
-      batch.far.visible = distanceInChunks > localMid && distanceInChunks <= 7;
+      batch.far.visible = distanceInChunks > localMid && distanceInChunks <= this.vegetationLodChunks;
       batch.near.castShadow = this.shadows && distanceInChunks <= 1;
       batch.mid.castShadow = this.shadows && this.quality === 'high' && distanceInChunks === 2 && variantIndex % 2 === 0;
       batch.far.castShadow = false;
@@ -91,13 +106,13 @@ export class VegetationChunkRenderer {
     this.index = index; this.logicalPositions.length = 0; this.logicalCount = 0;
     for (const batch of this.trees) batch.count = 0;
     for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead]) batch.count = 0;
-    const edgeTrees = Math.max(14, Math.round(CONFIG.world.treeDensity * this.vegetationScale));
-    const forestTrees = Math.max(12, Math.round(CONFIG.world.forestWallDensity * this.vegetationScale));
+    const edgeTrees = Math.max(0, Math.round(CONFIG.world.treeDensity * this.treeScale));
+    const forestTrees = Math.max(0, Math.round(CONFIG.world.forestWallDensity * this.treeScale));
     for (let i = 0; i < edgeTrees; i++) this.placeTree(i, start, false);
     for (let i = 0; i < forestTrees; i++) this.placeTree(i, start, true);
-    const grassCount = Math.max(22, Math.round(CONFIG.world.grassDensity * this.vegetationScale));
-    const fernCount = Math.max(8, Math.round(CONFIG.world.fernDensity * this.vegetationScale));
-    const shrubCount = Math.max(9, Math.round(CONFIG.world.bushDensity * this.vegetationScale));
+    const grassCount = Math.max(0, Math.round(CONFIG.world.grassDensity * this.grassScale));
+    const fernCount = Math.max(0, Math.round(CONFIG.world.fernDensity * this.bushScale));
+    const shrubCount = Math.max(0, Math.round(CONFIG.world.bushDensity * this.bushScale));
     for (let i = 0; i < grassCount; i++) this.placeGroundPlant(this.grass, 31, i, start, 4.9, 11.2, 0.32, 0.95, true);
     for (let i = 0; i < fernCount; i++) this.placeGroundPlant(this.ferns, 47, i, start, 6, 17, 0.52, 1.12, true);
     for (let i = 0; i < shrubCount; i++) this.placeGroundPlant(this.shrubs, 61, i, start, 7.6, 31, 0.72, 1.85, false);

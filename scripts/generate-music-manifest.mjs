@@ -11,6 +11,12 @@ function titleFromFilename(filename) {
   return withoutTrackNumber.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || withoutExtension;
 }
 
+// Vite's history fallback treats an encoded comma (%2C) as an unknown route on Windows.
+// Keep commas literal while encoding every character that could change URL semantics.
+function encodeStaticFilename(filename) {
+  return encodeURIComponent(filename).replace(/%2C/gi, ',');
+}
+
 await mkdir(musicDirectory, { recursive: true });
 const entries = await readdir(musicDirectory, { withFileTypes: true });
 const files = entries
@@ -23,7 +29,7 @@ const manifest = `${JSON.stringify({
   tracks: files.map((file) => ({
     file,
     title: titleFromFilename(file),
-    src: `music/${encodeURIComponent(file)}`
+    src: `music/${encodeStaticFilename(file)}`
   }))
 }, null, 2)}\n`;
 

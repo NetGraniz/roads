@@ -1,4 +1,4 @@
-import { CONFIG, IS_COARSE_POINTER, type GraphicsQuality } from '../config/gameConfig';
+import { CONFIG, IS_COARSE_POINTER } from '../config/gameConfig';
 import { mpsToKmh } from '../config/speedUnits';
 import type { CruiseState } from '../vehicle/CruiseController';
 
@@ -8,7 +8,7 @@ export interface UIActions {
   reset: () => void;
   toggleMute: () => void;
   toggleCamera: () => void;
-  setQuality: (quality: GraphicsQuality) => void;
+  toggleGraphics: () => void;
   toggleCruise: () => void;
   adjustCruise: (deltaKph: number) => void;
   setCruiseTarget: (targetKph: number) => void;
@@ -28,7 +28,7 @@ export class UI {
   private readonly startScreen: HTMLElement;
   private readonly orientationHint: HTMLElement;
   private readonly debugPanel: HTMLElement;
-  private readonly qualitySelect: HTMLSelectElement;
+  private readonly speedStreaks: HTMLElement;
   private readonly cruisePanel: HTMLElement;
   private readonly cruiseToggle: HTMLButtonElement;
   private readonly cruiseTarget: HTMLElement;
@@ -39,6 +39,7 @@ export class UI {
     root.innerHTML = `
       <div class="game-shell">
         <div class="canvas-host" id="canvas-host"></div>
+        <div class="speed-streaks" id="speed-streaks"></div>
         <div class="hud">
           <div class="speed"><strong id="speed">0</strong><span>КМ/Ч</span><div class="gear-indicator"><small>GEAR</small><b id="gear-value">1</b><em>/6</em><i><u id="rpm-fill"></u></i></div></div>
           <div class="odometer" aria-label="Пробег"><div><span>TRIP</span><strong id="trip-distance">0.0 km</strong></div><div><span>TOTAL</span><strong id="total-distance">0.0 km</strong></div></div>
@@ -54,7 +55,7 @@ export class UI {
           <div class="top-actions">
             <button id="camera" aria-label="Сменить камеру">КАМЕРА</button>
             <button id="sound" aria-label="Включить или выключить звук">ЗВУК ON</button>
-            <label class="quality"><span>КАЧЕСТВО</span><select id="quality" aria-label="Качество графики"><option value="low">LOW</option><option value="medium">MED</option><option value="high">HIGH</option></select></label>
+            <button id="graphics" aria-label="Настройки графики">ГРАФИКА</button>
             <button id="reset" aria-label="Вернуть автомобиль на дорогу">RESET</button>
           </div>
           <div class="touch-controls">
@@ -85,7 +86,7 @@ export class UI {
     this.autoStatus = this.required('auto-status'); this.soundButton = this.required('sound') as HTMLButtonElement;
     this.startScreen = this.required('start-screen'); this.orientationHint = this.required('orientation-hint');
     this.debugPanel = this.required('debug-panel');
-    this.qualitySelect = this.required('quality') as HTMLSelectElement;
+    this.speedStreaks = this.required('speed-streaks');
     this.cruisePanel = this.required('cruise-panel');
     this.cruiseToggle = this.required('cruise-toggle') as HTMLButtonElement;
     this.cruiseTarget = this.required('cruise-target');
@@ -97,7 +98,7 @@ export class UI {
     this.required('reset').addEventListener('click', actions.reset);
     this.soundButton.addEventListener('click', actions.toggleMute);
     this.required('camera').addEventListener('click', actions.toggleCamera);
-    this.qualitySelect.addEventListener('change', () => actions.setQuality(this.qualitySelect.value as GraphicsQuality));
+    this.required('graphics').addEventListener('click', actions.toggleGraphics);
     this.cruiseToggle.addEventListener('click', actions.toggleCruise);
     this.bindRepeatButton(this.required('cruise-minus'), () => actions.adjustCruise(-CONFIG.cruise.stepKph));
     this.bindRepeatButton(this.required('cruise-plus'), () => actions.adjustCruise(CONFIG.cruise.stepKph));
@@ -127,7 +128,7 @@ export class UI {
     this.cruisePanel.style.setProperty('--cruise-progress', `${progress}%`);
   }
   setMuted(muted: boolean): void { this.soundButton.textContent = muted ? 'ЗВУК OFF' : 'ЗВУК ON'; }
-  setQuality(quality: GraphicsQuality): void { this.qualitySelect.value = quality; }
+  setSpeedStreaks(intensity: number): void { this.speedStreaks.style.opacity = Math.max(0, Math.min(0.75, intensity)).toFixed(3); }
   setDebug(enabled: boolean): void { this.debugPanel.classList.toggle('visible', enabled); }
   updateDebug(text: string): void { this.debugPanel.textContent = text; }
   private bindRepeatButton(element: HTMLElement, action: () => void): void {

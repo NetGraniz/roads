@@ -9,6 +9,7 @@ import { RoadsideFeature } from './RoadsideFeature';
 import type { ProceduralVegetationFactory } from './ProceduralVegetationFactory';
 import { VegetationChunkRenderer, type VegetationRenderStats } from './VegetationChunkRenderer';
 import { materials } from './WorldMaterials';
+import type { GraphicsSettings } from '../config/GraphicsSettings';
 
 const tempMatrix = new Matrix4();
 const tempPosition = new Vector3();
@@ -73,13 +74,14 @@ export class WorldChunk {
   private readonly dashes = new InstancedMesh(sharedGeometry.dash, materials.line, 12);
   private readonly leftEdge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.line);
   private readonly rightEdge = new Mesh(ribbonGeometry(CONFIG.road.chunkSegments), materials.line);
-  private readonly rocks = new InstancedMesh(sharedGeometry.rock, materials.rock, CONFIG.world.rockDensity);
+  private readonly rocks = new InstancedMesh(sharedGeometry.rock, materials.rock, CONFIG.world.rockDensity * 3);
   private readonly posts = new InstancedMesh(sharedGeometry.post, materials.post, 18);
   private readonly sampleA: RoadSample;
   private readonly sampleB: RoadSample;
   private readonly roadsideFeature: RoadsideFeature;
   private readonly vegetation: VegetationChunkRenderer;
   private vegetationScale = 1;
+  private objectScale = 1;
   index = Number.NaN;
 
   constructor(private readonly roadGenerator: RoadGenerator, factory: ProceduralVegetationFactory) {
@@ -101,6 +103,12 @@ export class WorldChunk {
     const vegetationChanged = this.vegetation.setQuality(profile);
     if (this.vegetationScale === profile.vegetationScale && !vegetationChanged) return;
     this.vegetationScale = profile.vegetationScale;
+    this.index = Number.NaN;
+  }
+
+  setManualSettings(settings: GraphicsSettings): void {
+    this.vegetation.setManualSettings(settings);
+    this.objectScale = Math.min(3, settings.objectDensity / 100);
     this.index = Number.NaN;
   }
 
@@ -275,7 +283,7 @@ export class WorldChunk {
 
   private updateScenery(start: number): void {
     this.vegetation.update(this.index, start);
-    const rockCount = Math.max(5, Math.round(CONFIG.world.rockDensity * this.vegetationScale));
+    const rockCount = Math.max(0, Math.round(CONFIG.world.rockDensity * this.objectScale));
     this.rocks.count = rockCount;
     for (let i = 0; i < rockCount; i++) {
       const s = start + hash01(this.roadGenerator.seed + 4, this.index, i * 3) * CONFIG.road.chunkLength;
