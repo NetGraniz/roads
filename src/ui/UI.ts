@@ -31,6 +31,8 @@ export class UI {
   private inputDevice: InputDevice = IS_COARSE_POINTER ? 'touch' : 'keyboard';
   private gamepadFamily: GamepadFamily = 'generic';
   private controlHintsEnabled = true;
+  private cruiseActive = false;
+  private autopilotActive = false;
 
   constructor(private readonly root: HTMLElement, actions: UIActions) {
     root.innerHTML = `
@@ -127,13 +129,17 @@ export class UI {
     this.cruiseRange.value = cruise.targetKph.toString();
     const progress = (cruise.targetKph - CONFIG.cruise.minimumKph) / (CONFIG.cruise.maximumKph - CONFIG.cruise.minimumKph) * 100;
     this.cruisePanel.style.setProperty('--cruise-progress', `${progress}%`);
+    if (this.cruiseActive !== cruise.enabled || this.autopilotActive !== auto) {
+      this.cruiseActive = cruise.enabled; this.autopilotActive = auto;
+      if (this.inputDevice === 'gamepad') this.renderControlHints();
+    }
   }
   setMuted(muted: boolean): void { this.soundButton.textContent = muted ? 'ЗВУК OFF' : 'ЗВУК ON'; }
   setInputDevice(device: InputDevice, family: GamepadFamily = this.gamepadFamily): void {
     if (device === this.inputDevice && family === this.gamepadFamily) return;
     this.inputDevice = device; this.gamepadFamily = family; this.root.dataset.inputDevice = device;
     this.controlsCopy.innerHTML = device === 'gamepad'
-      ? '<b>Левый стик — руль · RT газ · LT тормоз</b><span>Правый стик — камера · Y камера · B возврат · D-pad круиз и музыка</span>'
+      ? '<b>Левый стик — руль · RT газ · LT тормоз</b><span>L3 — круиз · R3 — автопилот · правый стик — камера · D-pad круиз и музыка</span>'
       : device === 'touch'
         ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа · круиз 5–375 км/ч на панели</span>'
         : '<b>WASD / стрелки — управление</b><span>Газ временно ускоряет круиз · тормоз отключает его · P — автопилот</span>';
@@ -154,11 +160,11 @@ export class UI {
     this.controlHints.hidden = !visible; if (!visible) return;
     const keys = this.inputDevice === 'gamepad'
       ? this.gamepadFamily === 'playstation'
-        ? [['R2','Accelerate'],['L2','Brake'],['LS','Steer'],['Triangle','Camera'],['Circle','Recover'],['D↑ D↓','Cruise'],['D← D→','Music'],['Options','Menu']]
+        ? [['R2','Accelerate'],['L2','Brake'],['LS','Steer'],['L3',`Cruise${this.cruiseActive ? ' ON' : ''}`],['R3',`Autopilot${this.autopilotActive ? ' ON' : ''}`],['Triangle','Camera'],['Circle','Recover'],['D↑ D↓','Cruise speed'],['D← D→','Music'],['Options','Menu']]
         : this.gamepadFamily === 'xbox'
-          ? [['RT','Accelerate'],['LT','Brake'],['LS','Steer'],['Y','Camera'],['B','Recover'],['D↑ D↓','Cruise'],['D← D→','Music'],['START','Menu']]
-          : [['B7','Accelerate'],['B6','Brake'],['LS','Steer'],['B3','Camera'],['B1','Recover'],['D↑ D↓','Cruise'],['D← D→','Music'],['B9','Menu']]
-      : [['W / ↑','Accelerate'],['S / ↓','Brake'],['A D / ← →','Steer'],['C','Camera'],['R','Recover'],['+ / −','Cruise'],['[ / ]','Music'],['ESC','Menu']];
+          ? [['RT','Accelerate'],['LT','Brake'],['LS','Steer'],['L3',`Cruise${this.cruiseActive ? ' ON' : ''}`],['R3',`Autopilot${this.autopilotActive ? ' ON' : ''}`],['Y','Camera'],['B','Recover'],['D↑ D↓','Cruise speed'],['D← D→','Music'],['START','Menu']]
+          : [['B7','Accelerate'],['B6','Brake'],['LS','Steer'],['B10',`Cruise${this.cruiseActive ? ' ON' : ''}`],['B11',`Autopilot${this.autopilotActive ? ' ON' : ''}`],['B3','Camera'],['B1','Recover'],['D↑ D↓','Cruise speed'],['D← D→','Music'],['B9','Menu']]
+      : [['W / ↑','Accelerate'],['S / ↓','Brake'],['A D / ← →','Steer'],['V','Cruise'],['P','Autopilot'],['C','Camera'],['R','Recover'],['+ / −','Cruise speed'],['[ / ]','Music'],['ESC','Menu']];
     this.controlHints.innerHTML = `<strong>${this.inputDevice === 'gamepad' ? 'GAMEPAD' : 'KEYBOARD'}</strong>${keys
       .map(([key, label]) => `<div><kbd>${key}</kbd><span>${label}</span></div>`).join('')}`;
   }

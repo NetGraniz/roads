@@ -185,6 +185,7 @@ export class Game {
 
   private applyGraphics(settings: GraphicsSettings, heavy: boolean): void {
     this.settings = settings;
+    this.vehicle.setBodyColor(settings.vehicleColor);
     this.renderer.shadowMap.enabled = settings.shadows;
     this.camera.far = settings.drawDistance + 220;
     this.camera.updateProjectionMatrix();

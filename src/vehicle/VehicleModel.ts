@@ -328,6 +328,8 @@ export class VehicleModel {
     tailLensMaterial.emissiveIntensity = .45 + nightFactor * 2.2 + braking * 3.5;
   }
 
+  setBodyColor(color: string): void { paintMaterial.color.set(color); }
+
   private buildBody(): void {
     this.bodyShell.add(mesh(buildBodyGeometry(), paintMaterial, 'MainBody'));
     const roof = parametricGeometry(64, 24, (u, v, target) => {

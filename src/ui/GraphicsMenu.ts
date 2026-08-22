@@ -2,6 +2,7 @@ import {
   loadGraphicsSettings, resetGraphicsSettings, saveGraphicsSettings,
   type GraphicsSettings
 } from '../config/GraphicsSettings';
+import { VEHICLE_COLORS } from '../config/VehicleColors';
 import { loadGamepadSettings, resetGamepadSettings, saveGamepadSettings, type GamepadSettings } from '../input/GamepadSettings';
 import type { GamepadDebugState } from '../input/InputManager';
 
@@ -90,6 +91,7 @@ export class GraphicsMenu {
       }
       ranges.filter((spec) => spec.key !== 'renderScale').forEach((spec) => this.addRange(section, spec));
     }
+    this.addVehicleColorSection(scroll);
     this.addGamepadSection(scroll);
     const reset = document.createElement('button'); reset.className = 'graphics-reset'; reset.type = 'button'; reset.textContent = 'RESET GRAPHICS TO DEFAULT';
     reset.addEventListener('click', () => { this.settings = resetGraphicsSettings(); this.refresh(); this.onChange(this.settings, true); }); scroll.appendChild(reset);
@@ -148,6 +150,41 @@ export class GraphicsMenu {
     if (!heavy) return; clearTimeout(this.heavyTimer); this.heavyTimer = window.setTimeout(() => this.onChange(this.settings, true), 280);
   }
 
+  private addVehicleColorSection(parent: HTMLElement): void {
+    const section = document.createElement('section'); section.dataset.section = 'VEHICLE COLOR';
+    section.innerHTML = '<h3>VEHICLE COLOR</h3><div class="vehicle-color-heading"><span>BODY PAINT</span><output></output></div>';
+    const output = section.querySelector('output') as HTMLOutputElement;
+    const palette = document.createElement('div'); palette.className = 'vehicle-color-palette';
+    palette.setAttribute('role', 'radiogroup'); palette.setAttribute('aria-label', 'Vehicle color');
+    const showSelectedName = (): void => {
+      output.value = VEHICLE_COLORS.find((option) => option.value === this.settings.vehicleColor)?.name ?? 'Dark Red';
+    };
+    for (const option of VEHICLE_COLORS) {
+      const swatch = document.createElement('button'); swatch.type = 'button'; swatch.className = 'vehicle-color-swatch';
+      swatch.dataset.vehicleColor = option.value; swatch.title = option.name;
+      swatch.setAttribute('aria-label', option.name); swatch.setAttribute('role', 'radio');
+      swatch.style.setProperty('--vehicle-color', option.value);
+      swatch.addEventListener('pointerenter', () => { output.value = option.name; });
+      swatch.addEventListener('focus', () => { output.value = option.name; });
+      swatch.addEventListener('pointerleave', showSelectedName);
+      swatch.addEventListener('click', () => {
+        this.settings.vehicleColor = option.value; this.refreshVehicleColor(); this.changed(false);
+      });
+      palette.appendChild(swatch);
+    }
+    section.appendChild(palette); parent.appendChild(section); this.refreshVehicleColor();
+  }
+
+  private refreshVehicleColor(): void {
+    const option = VEHICLE_COLORS.find((candidate) => candidate.value === this.settings.vehicleColor) ?? VEHICLE_COLORS[4];
+    this.element.querySelectorAll<HTMLButtonElement>('[data-vehicle-color]').forEach((swatch) => {
+      const selected = swatch.dataset.vehicleColor === option.value;
+      swatch.classList.toggle('selected', selected); swatch.setAttribute('aria-checked', String(selected));
+    });
+    const output = this.element.querySelector<HTMLOutputElement>('[data-section="VEHICLE COLOR"] output');
+    if (output) output.value = option.name;
+  }
+
   private addGamepadSection(parent: HTMLElement): void {
     const section = document.createElement('section'); section.dataset.section = 'CONTROLS';
     section.innerHTML = '<h3>CONTROLS</h3><div class="gamepad-status"><strong>GAMEPAD</strong><span>Not Connected</span></div>';
@@ -191,6 +228,7 @@ export class GraphicsMenu {
       const key = input.dataset.key as Key; if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = Boolean(this.settings[key]);
       else input.value = String(this.settings[key]); input.dispatchEvent(new Event('input'));
     });
+    this.refreshVehicleColor();
   }
 
   private required<T extends Element>(selector: string): T { const el = this.element.querySelector<T>(selector); if (!el) throw new Error(`Missing graphics menu ${selector}`); return el; }

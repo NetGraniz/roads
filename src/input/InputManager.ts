@@ -23,6 +23,11 @@ export interface InputActions {
 }
 
 const blockedKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+const STANDARD_GAMEPAD_BUTTON = {
+  confirm: 0, back: 1, camera: 3, brake: 6, throttle: 7, menu: 9,
+  cruiseToggle: 10, autopilotToggle: 11,
+  dpadUp: 12, dpadDown: 13, dpadLeft: 14, dpadRight: 15
+} as const;
 
 export function normalizeGamepadAxis(value: number, deadzone: number): number {
   const magnitude = Math.abs(value); if (magnitude <= deadzone) return 0;
@@ -38,12 +43,19 @@ export function detectGamepadFamily(id: string): GamepadFamily {
 }
 
 export function runGamepadInputProbe(): { passed: boolean; deadzone: boolean; analogRange: boolean; edgeDetection: boolean;
-  frameRateIndependent: boolean; menuRepeatIndependent: boolean; familyDetection: boolean } {
+  stickClickEdgeDetection: boolean; frameRateIndependent: boolean; menuRepeatIndependent: boolean; familyDetection: boolean } {
   const deadzone = normalizeGamepadAxis(.12, .12) === 0 && normalizeGamepadAxis(-.08, .12) === 0;
   const analogRange = Math.abs(normalizeGamepadAxis(1, .12) - 1) < 1e-9
     && normalizeGamepadAxis(.5, .12) > 0 && normalizeGamepadAxis(.5, .12) < 1;
   let previous = false; let edges = 0;
   for (const pressed of [false, true, true, false, true, true, false]) { if (pressed && !previous) edges++; previous = pressed; }
+  const countSinglePress = (states: readonly boolean[]): number => {
+    let wasPressed = false; let actions = 0;
+    for (const pressed of states) { if (pressed && !wasPressed) actions++; wasPressed = pressed; }
+    return actions;
+  };
+  const stickClickEdgeDetection = countSinglePress([false, true, true, true, false]) === 1
+    && countSinglePress([false, true, true, false]) === 1;
   const integrate = (hz: number): number => { let yaw = 0; for (let i = 0; i < hz * 4; i++) yaw += .7 * 2.25 / hz; return yaw; };
   const yaw60 = integrate(60); const frameRateIndependent = [integrate(120), integrate(144)]
     .every((value) => Math.abs(value - yaw60) < 1e-9);
@@ -54,8 +66,10 @@ export function runGamepadInputProbe(): { passed: boolean; deadzone: boolean; an
   const familyDetection = detectGamepadFamily('Xbox Wireless Controller') === 'xbox'
     && detectGamepadFamily('DualSense Wireless Controller') === 'playstation'
     && detectGamepadFamily('USB Standard Pad') === 'generic';
-  return { passed: deadzone && analogRange && edges === 2 && frameRateIndependent && menuRepeatIndependent && familyDetection,
-    deadzone, analogRange, edgeDetection: edges === 2, frameRateIndependent, menuRepeatIndependent, familyDetection };
+  return { passed: deadzone && analogRange && edges === 2 && stickClickEdgeDetection
+      && frameRateIndependent && menuRepeatIndependent && familyDetection,
+    deadzone, analogRange, edgeDetection: edges === 2, stickClickEdgeDetection,
+    frameRateIndependent, menuRepeatIndependent, familyDetection };
 }
 
 export class InputManager {
@@ -103,8 +117,9 @@ export class InputManager {
     this.gamepadSteer = this.curvedAxis(rawSteer, this.settings.steeringDeadzone, 1.4);
     this.gamepadRightX = normalizeGamepadAxis(pad.axes[2] ?? 0, this.settings.cameraDeadzone);
     this.gamepadRightY = normalizeGamepadAxis(pad.axes[3] ?? 0, this.settings.cameraDeadzone);
-    this.gamepadBrake = this.buttonValue(pad, 6); this.gamepadThrottle = this.buttonValue(pad, 7);
-    this.gamepadHandbrake = this.buttonValue(pad, 0);
+    this.gamepadBrake = this.buttonValue(pad, STANDARD_GAMEPAD_BUTTON.brake);
+    this.gamepadThrottle = this.buttonValue(pad, STANDARD_GAMEPAD_BUTTON.throttle);
+    this.gamepadHandbrake = this.buttonValue(pad, STANDARD_GAMEPAD_BUTTON.confirm);
     const active = Math.abs(rawSteer) > this.settings.steeringDeadzone
       || Math.abs(pad.axes[1] ?? 0) > this.settings.steeringDeadzone
       || Math.abs(pad.axes[2] ?? 0) > this.settings.cameraDeadzone || Math.abs(pad.axes[3] ?? 0) > this.settings.cameraDeadzone
@@ -116,10 +131,15 @@ export class InputManager {
       const orbitY = this.suppressGamepadDriveUntilNeutral ? 0 : this.gamepadRightY;
       this.actions.dispatch('orbitCamera', orbitX, orbitY, dt);
       if (orbitX !== 0 || orbitY !== 0) this.lastAction = 'orbitCamera';
-      this.edge(pad, 3, () => this.fire('camera')); this.edge(pad, 1, () => this.fire('recover'));
-      this.edge(pad, 12, () => this.fire('cruiseUp')); this.edge(pad, 13, () => this.fire('cruiseDown'));
-      this.edge(pad, 14, () => this.fire('musicPrevious')); this.edge(pad, 15, () => this.fire('musicNext'));
-      this.edge(pad, 9, () => this.fire('pause'));
+      this.edge(pad, STANDARD_GAMEPAD_BUTTON.camera, () => this.fire('camera'));
+      this.edge(pad, STANDARD_GAMEPAD_BUTTON.back, () => this.fire('recover'));
+      this.edge(pad, STANDARD_GAMEPAD_BUTTON.cruiseToggle, () => this.fire('cruiseToggle'));
+      this.edge(pad, STANDARD_GAMEPAD_BUTTON.autopilotToggle, () => this.fire('autopilot'));
+      this.edge(pad, STANDARD_GAMEPAD_BUTTON.dpadUp, () => this.fire('cruiseUp'));
+      this.edge(pad, STANDARD_GAMEPAD_BUTTON.dpadDown, () => this.fire('cruiseDown'));
+      this.edge(pad, STANDARD_GAMEPAD_BUTTON.dpadLeft, () => this.fire('musicPrevious'));
+      this.edge(pad, STANDARD_GAMEPAD_BUTTON.dpadRight, () => this.fire('musicNext'));
+      this.edge(pad, STANDARD_GAMEPAD_BUTTON.menu, () => this.fire('pause'));
     }
   }
 
@@ -179,13 +199,14 @@ export class InputManager {
 
   private pollGamepadMenu(pad: Gamepad, dt: number): void {
     this.actions.dispatch('orbitCamera', 0, 0, dt);
-    this.edge(pad, 0, () => this.fire('menuConfirm')); this.edge(pad, 1, () => this.fire('menuBack'));
-    this.edge(pad, 9, () => this.fire('pause'));
+    this.edge(pad, STANDARD_GAMEPAD_BUTTON.confirm, () => this.fire('menuConfirm'));
+    this.edge(pad, STANDARD_GAMEPAD_BUTTON.back, () => this.fire('menuBack'));
+    this.edge(pad, STANDARD_GAMEPAD_BUTTON.menu, () => this.fire('pause'));
     const vertical = pad.axes[1] ?? 0; const horizontal = pad.axes[0] ?? 0;
-    this.repeatMenu(0, Boolean(pad.buttons[12]?.pressed) || vertical < -.58, 'menuUp', dt);
-    this.repeatMenu(1, Boolean(pad.buttons[13]?.pressed) || vertical > .58, 'menuDown', dt);
-    this.repeatMenu(2, Boolean(pad.buttons[14]?.pressed) || horizontal < -.58, 'menuLeft', dt);
-    this.repeatMenu(3, Boolean(pad.buttons[15]?.pressed) || horizontal > .58, 'menuRight', dt);
+    this.repeatMenu(0, Boolean(pad.buttons[STANDARD_GAMEPAD_BUTTON.dpadUp]?.pressed) || vertical < -.58, 'menuUp', dt);
+    this.repeatMenu(1, Boolean(pad.buttons[STANDARD_GAMEPAD_BUTTON.dpadDown]?.pressed) || vertical > .58, 'menuDown', dt);
+    this.repeatMenu(2, Boolean(pad.buttons[STANDARD_GAMEPAD_BUTTON.dpadLeft]?.pressed) || horizontal < -.58, 'menuLeft', dt);
+    this.repeatMenu(3, Boolean(pad.buttons[STANDARD_GAMEPAD_BUTTON.dpadRight]?.pressed) || horizontal > .58, 'menuRight', dt);
     for (let index = 0; index < this.gamepadButtons.length; index++) this.gamepadButtons[index] = pad.buttons[index]?.pressed ? 1 : 0;
   }
   private repeatMenu(index: number, pressed: boolean, action: GameAction, dt: number): void {

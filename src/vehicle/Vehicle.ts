@@ -85,6 +85,8 @@ export class Vehicle implements VehicleState {
     this.placeAtStartParking();
   }
 
+  setBodyColor(color: string): void { this.vehicleModel.setBodyColor(color); }
+
   update(dt: number, control: VehicleControls): void {
     this.previousPhysicsPosition.copy(this.position);
     this.previousPhysicsHeading = this.heading;

@@ -10,6 +10,7 @@ export class MenuNavigator {
     const root = this.getActiveRoot(); if (!root) return;
     const elements = this.elements(root); if (elements.length === 0) return;
     const current = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement : null;
+    if (current?.matches('[data-vehicle-color]') && this.moveWithinColorPalette(root, current, action)) return;
     if (action === 'menuUp' || action === 'menuDown') {
       const index = current ? elements.indexOf(current) : -1; const delta = action === 'menuUp' ? -1 : 1;
       this.focus(elements[(index + delta + elements.length) % elements.length]); return;
@@ -42,6 +43,18 @@ export class MenuNavigator {
   }
   private elements(root: HTMLElement): HTMLElement[] {
     return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) => !element.hidden && element.offsetParent !== null);
+  }
+  private moveWithinColorPalette(root: HTMLElement, current: HTMLElement, action: GameAction): boolean {
+    if (action !== 'menuUp' && action !== 'menuDown' && action !== 'menuLeft' && action !== 'menuRight') return false;
+    const swatches = [...root.querySelectorAll<HTMLElement>('[data-vehicle-color]')];
+    const index = swatches.indexOf(current); if (index < 0) return false;
+    const columns = 4; let next = index;
+    if (action === 'menuLeft') next = index % columns > 0 ? index - 1 : index;
+    else if (action === 'menuRight') next = index % columns < columns - 1 && index + 1 < swatches.length ? index + 1 : index;
+    else if (action === 'menuUp' && index >= columns) next = index - columns;
+    else if (action === 'menuDown' && index + columns < swatches.length) next = index + columns;
+    else return false;
+    this.focus(swatches[next]); return true;
   }
   private focus(element: HTMLElement): void {
     document.querySelectorAll('.gamepad-focus').forEach((item) => item.classList.remove('gamepad-focus'));
