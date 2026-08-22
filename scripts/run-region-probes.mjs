@@ -18,9 +18,17 @@ const source = `
     const continuity = road.runRegionContinuityProbe(1_000_000);
     const bridgeSurface = road.runBridgeSurfaceProbe();
     const riverCorridor = road.runRiverCorridorProbe();
+    const fieldParcels = road.fieldParcels.runProbe();
+    const firstFields = world.road.regions.nextSpecial(0, 'fields');
+    world.update(firstFields.startDistance + firstFields.transitionDistance + 500, true);
+    const fieldRender = world.getDebugStats();
     const lifecycle = world.runRegionLifecycleProbe(500_000);
-    return { schedule, continuity, bridgeSurface, riverCorridor, lifecycle,
-      passed: schedule.passed && continuity && bridgeSurface && riverCorridor && lifecycle.passed };
+    const fieldPerformance = fieldRender.chunks === fieldRender.expectedActiveChunks && fieldRender.sceneObjects < 3500;
+    return { schedule, continuity, bridgeSurface, riverCorridor, fieldParcels,
+      fieldRender: { chunks: fieldRender.chunks, sceneObjects: fieldRender.sceneObjects,
+        vegetationInstances: fieldRender.vegetationInstances, trees: fieldRender.treesNear + fieldRender.treesMid + fieldRender.treesFar,
+        shrubs: fieldRender.shrubs, grassPlants: fieldRender.grassPlants }, lifecycle,
+      passed: schedule.passed && continuity && bridgeSurface && riverCorridor && fieldParcels.passed && fieldPerformance && lifecycle.passed };
   }
 `;
 

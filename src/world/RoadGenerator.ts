@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { CONFIG } from '../config/gameConfig';
 import { hash01 } from './SeededRandom';
 import { WorldRegionDirector, type WorldRegionSample } from './WorldRegionDirector';
+import { FieldParcelSystem } from './FieldParcelSystem';
 
 export interface RoadSample {
   position: Vector3;
@@ -36,6 +37,7 @@ export interface GroundSurface {
 
 export class RoadGenerator {
   readonly regions: WorldRegionDirector;
+  readonly fieldParcels: FieldParcelSystem;
   private readonly phases: number[];
   private readonly regionSample: WorldRegionSample;
   private readonly featureSample: RoadSample;
@@ -44,6 +46,7 @@ export class RoadGenerator {
 
   constructor(readonly seed: number = CONFIG.seed) {
     this.regions = new WorldRegionDirector(seed);
+    this.fieldParcels = new FieldParcelSystem(seed);
     this.phases = [0, 1, 2, 3, 4].map((i) => hash01(seed, i) * Math.PI * 2);
     this.regionSample = this.regions.sample(0);
     this.featureSample = this.createSample();

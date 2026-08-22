@@ -29,6 +29,7 @@ export interface ProceduralVegetationCatalog {
   readonly shrubs: readonly GroundLodVariant[];
   readonly ferns: readonly GroundLodVariant[];
   readonly grass: readonly GroundLodVariant[];
+  readonly wheat: readonly GroundLodVariant[];
   readonly dead: readonly GroundLodVariant[];
 }
 
@@ -190,6 +191,7 @@ export class ProceduralVegetationFactory {
     bark: MeshStandardMaterial; birch: MeshStandardMaterial; pine: MeshStandardMaterial;
     spruce: MeshStandardMaterial; leaves: MeshStandardMaterial; shrub: MeshStandardMaterial;
     grass: MeshStandardMaterial; dry: MeshStandardMaterial;
+    wheat: MeshStandardMaterial;
   };
 
   constructor() {
@@ -201,13 +203,15 @@ export class ProceduralVegetationFactory {
       leaves: this.createMaterial(0x416c3c, 0.94, 0.027, 'deciduous-leaves'),
       shrub: this.createMaterial(0x496e3d, 0.97, 0.042, 'shrub-leaves'),
       grass: this.createMaterial(0x71834c, 1, 0.075, 'grass', true),
-      dry: this.createMaterial(0x756448, 1, 0.035, 'dry-vegetation', true)
+      dry: this.createMaterial(0x756448, 1, 0.035, 'dry-vegetation', true),
+      wheat: this.createMaterial(0xc49a3d, 0.98, 0.052, 'wheat', true)
     };
     this.catalog = {
       trees: treeDefinitions.map((definition) => this.createTreeVariant(definition.id, definition.family, definition.seed)),
       shrubs: Array.from({ length: 8 }, (_, index) => this.createShrubVariant(index)),
       ferns: Array.from({ length: 2 }, (_, index) => this.createFernVariant(index)),
       grass: Array.from({ length: 5 }, (_, index) => this.createGrassVariant(index)),
+      wheat: Array.from({ length: 2 }, (_, index) => this.createWheatVariant(index)),
       dead: [this.createDeadVariant('DEAD_TREE_A', 901), this.createDeadVariant('DEAD_TREE_B', 947),
         this.createStumpVariant(), this.createFallenBranchVariant()]
     };
@@ -420,6 +424,32 @@ export class ProceduralVegetationFactory {
       return { id: geometry.name, geometry, material, triangles: geometry.getAttribute('position').count / 3 };
     };
     return { id: names[index], near: create(false), mid: create(true) };
+  }
+
+  private createWheatVariant(index: number): GroundLodVariant {
+    const create = (simplified: boolean): VegetationGeometry => {
+      const random = new Random(1760 + index * 103 + (simplified ? 3200 : 0));
+      const builder = new GeometryBuilder(1);
+      const stalks = simplified ? 7 : 13 + index * 3;
+      for (let stalk = 0; stalk < stalks; stalk++) {
+        const angle = random.range(0, Math.PI * 2);
+        const radius = Math.sqrt(random.next()) * 0.42;
+        const root = new Vector3(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+        const height = random.range(0.72, 1.02);
+        const lean = random.range(0.025, 0.09);
+        const middle = root.clone().add(new Vector3(Math.cos(angle) * lean * 0.35, height * 0.57, Math.sin(angle) * lean * 0.35));
+        const tip = root.clone().add(new Vector3(Math.cos(angle) * lean, height, Math.sin(angle) * lean));
+        builder.addBlade([root, middle, tip], [0.014, 0.009, 0.002], 0, 1);
+        if (!simplified || stalk % 2 === 0) {
+          builder.addCluster(tip.clone().add(new Vector3(0, -0.045, 0)), new Vector3(0, 1, 0),
+            random.range(0.085, 0.13), 0.018, 0.012, simplified ? 3 : 4, 2, 0.28, random, 0, 1);
+        }
+      }
+      const geometry = builder.build(`WHEAT_${index + 1}_${simplified ? 'mid' : 'near'}`);
+      return { id: geometry.name, geometry, material: this.materials.wheat,
+        triangles: geometry.getAttribute('position').count / 3 };
+    };
+    return { id: `WHEAT_${index + 1}`, near: create(false), mid: create(true) };
   }
 
   private createDeadVariant(id: string, seed: number): GroundLodVariant {

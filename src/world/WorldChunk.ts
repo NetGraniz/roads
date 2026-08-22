@@ -10,6 +10,7 @@ import type { ProceduralVegetationFactory } from './ProceduralVegetationFactory'
 import { VegetationChunkRenderer, type VegetationRenderStats } from './VegetationChunkRenderer';
 import { materials } from './WorldMaterials';
 import type { GraphicsSettings } from '../config/GraphicsSettings';
+import type { FieldParcelSample } from './FieldParcelSystem';
 
 const tempMatrix = new Matrix4();
 const tempPosition = new Vector3();
@@ -87,6 +88,7 @@ export class WorldChunk {
   private readonly posts = new InstancedMesh(sharedGeometry.post, materials.post, 18);
   private readonly sampleA: RoadSample;
   private readonly sampleB: RoadSample;
+  private readonly fieldSample: FieldParcelSample;
   private readonly roadsideFeature: RoadsideFeature;
   private readonly vegetation: VegetationChunkRenderer;
   private vegetationScale = 1;
@@ -97,6 +99,7 @@ export class WorldChunk {
   constructor(private readonly roadGenerator: RoadGenerator, factory: ProceduralVegetationFactory) {
     this.sampleA = roadGenerator.sample(0);
     this.sampleB = roadGenerator.sample(0);
+    this.fieldSample = roadGenerator.fieldParcels.createSample();
     this.roadsideFeature = new RoadsideFeature(roadGenerator);
     this.vegetation = new VegetationChunkRenderer(roadGenerator, this.roadsideFeature, factory);
     this.group.add(this.leftFarTerrain, this.rightFarTerrain, this.leftMidTerrain, this.rightMidTerrain,
@@ -270,23 +273,40 @@ export class WorldChunk {
     const normals = geometry.getAttribute('normal') as BufferAttribute;
     for (let i = 0; i < colors.count; i++) {
       const longitudinal = Math.floor(i / row);
+      const cross = i % row;
       const s = start + longitudinal / CONFIG.road.chunkSegments * CONFIG.road.chunkLength;
       const region = this.roadGenerator.regions.sample(s);
       const slope = 1 - Math.max(0, normals.getY(i));
       const height = positions.getY(i);
       const variation = hash01(this.roadGenerator.seed + 1, this.index, i);
       const forestHue = 0.275 - slope * 0.055 + variation * 0.018;
-      const fieldsHue = 0.205 - slope * 0.025 + variation * 0.025;
       const fieldsBlend = region.type === 'fields' ? region.blend : 0;
       const coastBlend = region.type === 'coast' ? region.blend : 0;
       const riverBlend = region.type === 'river_bridge' ? region.blend : 0;
-      const coastHue = MathUtils.lerp(fieldsHue, 0.165 - slope * 0.04 + variation * 0.018, coastBlend);
-      const specialHue = MathUtils.lerp(coastHue, 0.235 - slope * 0.035 + variation * 0.012, riverBlend);
-      color.setHSL(MathUtils.lerp(forestHue, specialHue, Math.max(fieldsBlend, coastBlend, riverBlend)),
-        MathUtils.lerp(0.33 - slope * 0.08, 0.39 - slope * 0.05, fieldsBlend) * (1 - coastBlend * 0.22),
-        MathUtils.lerp(0.23 + variation * 0.06, 0.31 + variation * 0.075, fieldsBlend)
-          + coastBlend * 0.015 - riverBlend * 0.025
-          + Math.max(-0.02, Math.min(0.02, height * 0.003)) - slope * 0.055);
+      let specialHue = forestHue; let specialSaturation = 0.33 - slope * .08;
+      let specialLightness = .23 + variation * .06;
+      if (fieldsBlend > 0) {
+        const offset = left + (right - left) * cross / crossSegments;
+        const parcel = this.roadGenerator.fieldParcels.sample(s, offset, this.fieldSample);
+        if (parcel.type === 'wheat') { specialHue = .125 + variation * .012; specialSaturation = .55; specialLightness = .39 + variation * .055; }
+        else if (parcel.type === 'meadow') { specialHue = .255 + variation * .018; specialSaturation = .39; specialLightness = .29 + variation * .055; }
+        else if (parcel.type === 'stubble') { specialHue = .105 + variation * .014; specialSaturation = .34; specialLightness = .31 + variation * .05; }
+        else { specialHue = .195 + variation * .018; specialSaturation = .27; specialLightness = .265 + variation * .05; }
+        specialHue = MathUtils.lerp(specialHue, .245, parcel.boundaryStrength * .75);
+        specialSaturation = MathUtils.lerp(specialSaturation, .32, parcel.boundaryStrength);
+        specialLightness = MathUtils.lerp(specialLightness, .235, parcel.boundaryStrength * .78);
+      } else if (coastBlend > 0) {
+        specialHue = .165 - slope * .04 + variation * .018; specialSaturation = .29;
+        specialLightness = .325 + variation * .065;
+      } else if (riverBlend > 0) {
+        specialHue = .235 - slope * .035 + variation * .012; specialSaturation = .31;
+        specialLightness = .285 + variation * .055;
+      }
+      const specialBlend = Math.max(fieldsBlend, coastBlend, riverBlend);
+      color.setHSL(MathUtils.lerp(forestHue, specialHue, specialBlend),
+        MathUtils.lerp(.33 - slope * .08, specialSaturation, specialBlend),
+        MathUtils.lerp(.23 + variation * .06, specialLightness, specialBlend)
+          + Math.max(-.02, Math.min(.02, height * .003)) - slope * .055);
       colors.setXYZ(i, color.r, color.g, color.b);
     }
     colors.needsUpdate = true;

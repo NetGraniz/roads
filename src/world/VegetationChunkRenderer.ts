@@ -5,6 +5,7 @@ import type { RoadGenerator, RoadSample } from './RoadGenerator';
 import type { RoadsideFeature } from './RoadsideFeature';
 import type { GroundLodVariant, ProceduralVegetationFactory, TreeLodVariant, VegetationGeometry } from './ProceduralVegetationFactory';
 import type { GraphicsSettings } from '../config/GraphicsSettings';
+import type { FieldParcelSample } from './FieldParcelSystem';
 
 interface InstanceSource {
   matrices: Float32Array; colors: Float32Array; positions: Float32Array; lodStates: Uint8Array;
@@ -36,8 +37,10 @@ export class VegetationChunkRenderer {
   private readonly shrubs: GroundBatch[];
   private readonly ferns: GroundBatch[];
   private readonly grass: GroundBatch[];
+  private readonly wheat: GroundBatch[];
   private readonly dead: GroundBatch[];
   private readonly sample: RoadSample;
+  private readonly fieldSample: FieldParcelSample;
   private readonly logicalPositions: number[] = [];
   private vegetationScale = 1;
   private treeScale = 1;
@@ -58,15 +61,17 @@ export class VegetationChunkRenderer {
   constructor(private readonly road: RoadGenerator, private readonly roadsideFeature: RoadsideFeature,
     factory: ProceduralVegetationFactory) {
     this.sample = road.sample(0);
+    this.fieldSample = road.fieldParcels.createSample();
     const catalog = factory.catalog;
     const treeCapacity = (CONFIG.world.treeDensity + CONFIG.world.forestWallDensity) * 3;
     this.trees = catalog.trees.map((variant) => this.createTreeBatch(variant, treeCapacity));
     this.shrubs = catalog.shrubs.map((variant) => this.createGroundBatch(variant, CONFIG.world.bushDensity * 3));
     this.ferns = catalog.ferns.map((variant) => this.createGroundBatch(variant, CONFIG.world.fernDensity * 3));
     this.grass = catalog.grass.map((variant) => this.createGroundBatch(variant, CONFIG.world.grassDensity * 3));
+    this.wheat = catalog.wheat.map((variant) => this.createGroundBatch(variant, CONFIG.world.grassDensity * 2));
     this.dead = catalog.dead.map((variant) => this.createGroundBatch(variant, 2));
     for (const batch of this.trees) this.group.add(batch.near, batch.mid, batch.far);
-    for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead]) this.group.add(batch.near, batch.mid);
+    for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.wheat, ...this.dead]) this.group.add(batch.near, batch.mid);
   }
 
   setQuality(profile: GraphicsProfile): boolean {
@@ -129,6 +134,7 @@ export class VegetationChunkRenderer {
     this.updateGroundLod(this.shrubs, cameraPosition, Math.min(85, shrubFar * .52), shrubFar, classifyDirectly, true);
     this.updateGroundLod(this.ferns, cameraPosition, Math.min(62, fernFar * .55), fernFar, classifyDirectly, false);
     this.updateGroundLod(this.grass, cameraPosition, Math.min(38, grassFar * .58), grassFar, classifyDirectly, false);
+    this.updateGroundLod(this.wheat, cameraPosition, Math.min(52, grassFar * .62), Math.min(this.vegetationDistance, Math.max(grassFar, 115)), classifyDirectly, false);
     this.updateGroundLod(this.dead, cameraPosition, Math.min(80, shrubFar * .5), shrubFar, classifyDirectly, true);
     this.lodDirty = false;
   }
@@ -136,25 +142,31 @@ export class VegetationChunkRenderer {
   update(index: number, start: number): void {
     this.index = index; this.logicalPositions.length = 0; this.logicalCount = 0; this.lodDirty = true;
     for (const batch of this.trees) { batch.count = 0; batch.lodStates.fill(3); }
-    for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead]) batch.count = 0;
+    for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.wheat, ...this.dead]) batch.count = 0;
     const region = this.road.regions.sample(start + CONFIG.road.chunkLength * 0.5);
     const fieldsBlend = region.type === 'fields' ? region.blend : 0;
     const coastBlend = region.type === 'coast' ? region.blend : 0;
     const riverBlend = region.type === 'river_bridge' ? region.blend : 0;
-    const treeRegionScale = (1 + (0.12 - 1) * fieldsBlend) * (1 + (0.42 - 1) * coastBlend) * (1 - riverBlend * 0.97);
-    const forestRegionScale = (1 + (0.05 - 1) * fieldsBlend) * (1 + (0.28 - 1) * coastBlend) * (1 - riverBlend * 0.99);
+    const treeRegionScale = (1 + (0.42 - 1) * coastBlend) * (1 - riverBlend * 0.97);
+    const forestRegionScale = (1 + (0.28 - 1) * coastBlend) * (1 - riverBlend * 0.99);
     const grassRegionScale = (1 + (1.35 - 1) * fieldsBlend) * (1 + (0.72 - 1) * coastBlend) * (1 - riverBlend * 0.55);
     const bushRegionScale = (1 + (0.72 - 1) * fieldsBlend) * (1 + (1.15 - 1) * coastBlend) * (1 - riverBlend * 0.88);
-    const edgeTrees = Math.max(0, Math.round(CONFIG.world.treeDensity * this.treeScale * treeRegionScale));
-    const forestTrees = Math.max(0, Math.round(CONFIG.world.forestWallDensity * this.treeScale * forestRegionScale));
+    const edgeTrees = Math.max(0, Math.round(CONFIG.world.treeDensity * this.treeScale * treeRegionScale * (1 - fieldsBlend)));
+    const forestTrees = Math.max(0, Math.round(CONFIG.world.forestWallDensity * this.treeScale * forestRegionScale * (1 - fieldsBlend)));
     for (let i = 0; i < edgeTrees; i++) this.placeTree(i, start, false);
     for (let i = 0; i < forestTrees; i++) this.placeTree(i, start, true);
+    const fieldTrees = Math.max(0, Math.round(9 * this.treeScale * fieldsBlend));
+    for (let i = 0; i < fieldTrees; i++) this.placeTree(i + 1400, start, i % 3 === 0, true);
     const grassCount = Math.max(0, Math.round(CONFIG.world.grassDensity * this.grassScale * grassRegionScale));
-    const fernCount = Math.max(0, Math.round(CONFIG.world.fernDensity * this.bushScale * bushRegionScale));
-    const shrubCount = Math.max(0, Math.round(CONFIG.world.bushDensity * this.bushScale * bushRegionScale));
+    const fernCount = Math.max(0, Math.round(CONFIG.world.fernDensity * this.bushScale * bushRegionScale * (1 - fieldsBlend * .92)));
+    const shrubCount = Math.max(0, Math.round(CONFIG.world.bushDensity * this.bushScale * bushRegionScale * (1 - fieldsBlend)));
     for (let i = 0; i < grassCount; i++) this.placeGroundPlant(this.grass, 31, i, start, 4.9, 11.2, 0.32, 0.95, true);
     for (let i = 0; i < fernCount; i++) this.placeGroundPlant(this.ferns, 47, i, start, 6, 17, 0.52, 1.12, true);
     for (let i = 0; i < shrubCount; i++) this.placeGroundPlant(this.shrubs, 61, i, start, 7.6, 31, 0.72, 1.85, false);
+    const hedgeCount = Math.max(0, Math.round(18 * this.bushScale * fieldsBlend));
+    for (let i = 0; i < hedgeCount; i++) this.placeFieldBorderPlant(this.shrubs, 1703, i, start, 0.48, 1.28);
+    const wheatCandidates = Math.max(0, Math.round(78 * this.grassScale * fieldsBlend));
+    for (let i = 0; i < wheatCandidates; i++) this.placeWheatPatch(i, start);
     for (let i = 0; i < 2; i++) if (hash01(this.road.seed + 811, this.index, i) < 0.34)
       this.placeGroundPlant(this.dead, 83, i, start, 12, 58, 1.2, 4.2, false);
     this.flush();
@@ -168,7 +180,7 @@ export class VegetationChunkRenderer {
     const count = (batches: readonly GroundBatch[]): number => batches.reduce((sum, batch) => sum + batch.count, 0);
     return { total: this.logicalCount, treesNear: treeNear,
       treesMid: treeMid, treesFar: treeFar,
-      shrubs: count(this.shrubs), grass: count(this.grass), ferns: count(this.ferns), dead: count(this.dead) };
+      shrubs: count(this.shrubs), grass: count(this.grass) + count(this.wheat), ferns: count(this.ferns), dead: count(this.dead) };
   }
   getLogicalPositions(): number[] { return this.logicalPositions.slice(); }
   getDebugCoordinates(): string {
@@ -194,7 +206,7 @@ export class VegetationChunkRenderer {
     mesh.name = `ProceduralVegetation:${variant.id}`; mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.receiveShadow = true; mesh.count = 0; return mesh;
   }
-  private placeTree(i: number, start: number, distant: boolean): void {
+  private placeTree(i: number, start: number, distant: boolean, fieldBorder = false): void {
     const salt = distant ? 210 : 17;
     const clusterIndex = Math.floor(i / (distant ? 4 : 3));
     const clusterSeed = clusterIndex * 13 + salt;
@@ -205,6 +217,12 @@ export class VegetationChunkRenderer {
     const baseLateral = distant ? 38 + hash01(this.road.seed + salt, this.index, clusterSeed + 3) * 170
       : 9.5 + hash01(this.road.seed + salt, this.index, clusterSeed + 3) * 52;
     let lateral = side * Math.max(7.8, baseLateral + (hash01(this.road.seed + salt, this.index, i * 7 + 4) - 0.5) * (distant ? 24 : 13));
+    if (fieldBorder) {
+      const candidate = side * (45 + hash01(this.road.seed + 1669, this.index, i) * 175);
+      lateral = this.road.fieldParcels.snapLateralToBoundary(s, candidate);
+      if (Math.abs(lateral) < 30) lateral += Math.sign(lateral || side) * 145;
+      lateral += (hash01(this.road.seed + 1673, this.index, i) - .5) * 3.2;
+    }
     lateral = this.roadsideFeature.keepSceneryClear(s, lateral);
     lateral = this.road.adjustSceneryLateral(s, lateral);
     this.road.sample(s, this.sample); position.copy(this.sample.position).addScaledVector(this.sample.right, lateral);
@@ -255,6 +273,49 @@ export class VegetationChunkRenderer {
     this.storeInstance(batch, instanceIndex, matrix, tint, position);
     this.record(position);
   }
+
+  private placeFieldBorderPlant(batches: GroundBatch[], salt: number, i: number, start: number,
+    minHeight: number, maxHeight: number): void {
+    const key = salt * 997 + i * 11;
+    const s = start + hash01(this.road.seed + key, this.index, 0) * CONFIG.road.chunkLength;
+    const side = hash01(this.road.seed + key, this.index, 1) > .5 ? 1 : -1;
+    const candidate = side * (34 + hash01(this.road.seed + key, this.index, 2) * 145);
+    let lateral = this.road.fieldParcels.snapLateralToBoundary(s, candidate);
+    if (Math.abs(lateral) < 20) lateral += Math.sign(lateral || side) * 145;
+    lateral += (hash01(this.road.seed + key, this.index, 3) - .5) * 2.4;
+    this.placeGroundPlantAt(batches, key, i, s, lateral, minHeight, maxHeight, false);
+  }
+
+  private placeWheatPatch(i: number, start: number): void {
+    const key = 1823 * 997 + i * 13;
+    const s = start + hash01(this.road.seed + key, this.index, 0) * CONFIG.road.chunkLength;
+    const side = hash01(this.road.seed + key, this.index, 1) > .5 ? 1 : -1;
+    const lateral = side * (8.5 + hash01(this.road.seed + key, this.index, 2) * 118);
+    this.road.fieldParcels.sample(s, lateral, this.fieldSample);
+    if (this.fieldSample.type !== 'wheat' || this.fieldSample.interiorStrength < .55) return;
+    this.placeGroundPlantAt(this.wheat, key, i, s, lateral, .74, 1.05, true, 2.1, 3.6);
+  }
+
+  private placeGroundPlantAt(batches: GroundBatch[], key: number, i: number, s: number, inputLateral: number,
+    minHeight: number, maxHeight: number, alignToSlope: boolean, minWidth = .78, maxWidth = 1.2): void {
+    let lateral = this.roadsideFeature.keepSceneryClear(s, inputLateral);
+    lateral = this.road.adjustSceneryLateral(s, lateral);
+    this.road.sample(s, this.sample); position.copy(this.sample.position).addScaledVector(this.sample.right, lateral);
+    position.y = this.road.terrainHeight(position.x, position.z) - .025;
+    const variantIndex = Math.floor(hash01(this.road.seed + key, this.index, 4) * batches.length) % batches.length;
+    const targetHeight = minHeight + hash01(this.road.seed + key, this.index, 5) * (maxHeight - minHeight);
+    const width = minWidth + hash01(this.road.seed + key, this.index, 6) * (maxWidth - minWidth);
+    const slopeX = alignToSlope ? this.road.terrainHeight(position.x + .4, position.z) - this.road.terrainHeight(position.x - .4, position.z) : 0;
+    const slopeZ = alignToSlope ? this.road.terrainHeight(position.x, position.z + .4) - this.road.terrainHeight(position.x, position.z - .4) : 0;
+    euler.set(Math.max(-.12, Math.min(.12, slopeZ * .34)), hash01(this.road.seed + key, this.index, 7) * Math.PI * 2,
+      Math.max(-.12, Math.min(.12, -slopeX * .34)), 'YXZ');
+    rotation.setFromEuler(euler); matrix.compose(position, rotation, scale.set(targetHeight * width, targetHeight, targetHeight * width));
+    const batch = batches[variantIndex];
+    if (batch.count >= batch.matrices.length / 16) return;
+    const brightness = .92 + hash01(this.road.seed + key + 17, this.index, i) * .14;
+    tint.setRGB(brightness, brightness * .98, brightness * .88);
+    this.storeInstance(batch, batch.count++, matrix, tint, position); this.record(position);
+  }
   private record(value: Vector3): void { this.logicalCount++;
     if (this.logicalPositions.length < 24) this.logicalPositions.push(value.x, value.z - this.road.getOriginOffsetZ()); }
   private flush(): void {
@@ -267,7 +328,7 @@ export class VegetationChunkRenderer {
       this.copyConservativeBounds(batch.far, batch.near);
       this.copyConservativeBounds(batch.far, batch.mid);
     }
-    for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.dead]) {
+    for (const batch of [...this.shrubs, ...this.ferns, ...this.grass, ...this.wheat, ...this.dead]) {
       batch.nearCount = batch.midCount = 0;
       // Compute one conservative bound from every source transform, retain it
       // after hiding the mesh, and share it with both LOD destinations. This
