@@ -18,6 +18,7 @@ export class UI {
   private readonly rpmFill: HTMLElement;
   private readonly autoStatus: HTMLElement;
   private readonly soundButton: HTMLButtonElement;
+  private readonly touchSoundButton: HTMLButtonElement;
   private readonly startScreen: HTMLElement;
   private readonly orientationHint: HTMLElement;
   private readonly debugPanel: HTMLElement;
@@ -54,7 +55,7 @@ export class UI {
           </div>
           <div class="top-actions">
             <button id="camera" aria-label="Сменить камеру">КАМЕРА</button>
-            <button id="sound" aria-label="Включить или выключить звук">ЗВУК ON</button>
+            <button id="sound" aria-label="Включить или выключить звук двигателя">ENGINE SOUND ON</button>
             <button id="graphics" aria-label="Настройки графики">ГРАФИКА</button>
             <button id="reset" aria-label="Вернуть автомобиль на дорогу">RESET</button>
           </div>
@@ -65,6 +66,7 @@ export class UI {
             <button id="auto-touch" class="auto-touch">AUTO</button>
             <button id="reset-touch" class="reset-touch">RESET</button>
             <button id="graphics-touch" class="graphics-touch" aria-label="Настройки графики">НАСТРОЙКИ</button>
+            <button id="sound-touch" class="sound-touch" aria-label="Включить или выключить звук двигателя">ENGINE SOUND ON</button>
           </div>
         </div>
         <div class="orientation-hint" id="orientation-hint">Поверните устройство горизонтально<br><small>так дорога раскрывается шире</small></div>
@@ -86,6 +88,7 @@ export class UI {
     this.speed = this.required('speed'); this.gearValue = this.required('gear-value'); this.rpmFill = this.required('rpm-fill');
     this.tripDistance = this.required('trip-distance'); this.totalDistance = this.required('total-distance');
     this.autoStatus = this.required('auto-status'); this.soundButton = this.required('sound') as HTMLButtonElement;
+    this.touchSoundButton = this.required('sound-touch') as HTMLButtonElement;
     this.startScreen = this.required('start-screen'); this.orientationHint = this.required('orientation-hint');
     this.debugPanel = this.required('debug-panel');
     this.cruisePanel = this.required('cruise-panel');
@@ -100,6 +103,7 @@ export class UI {
     this.required('reset-touch').addEventListener('click', () => actions.dispatch('recover'));
     this.required('reset').addEventListener('click', () => actions.dispatch('recover'));
     this.soundButton.addEventListener('click', () => actions.dispatch('mute'));
+    this.touchSoundButton.addEventListener('click', () => actions.dispatch('mute'));
     this.required('camera').addEventListener('click', () => actions.dispatch('camera'));
     this.required('graphics').addEventListener('click', () => actions.dispatch('pause'));
     this.required('graphics-touch').addEventListener('click', () => actions.dispatch('pause'));
@@ -136,7 +140,13 @@ export class UI {
       if (this.inputDevice === 'gamepad') this.renderControlHints();
     }
   }
-  setMuted(muted: boolean): void { this.soundButton.textContent = muted ? 'ЗВУК OFF' : 'ЗВУК ON'; }
+  setMuted(muted: boolean): void {
+    const label = muted ? 'ENGINE SOUND OFF' : 'ENGINE SOUND ON';
+    this.soundButton.textContent = label;
+    this.touchSoundButton.textContent = label;
+    this.soundButton.setAttribute('aria-pressed', String(!muted));
+    this.touchSoundButton.setAttribute('aria-pressed', String(!muted));
+  }
   setInputDevice(device: InputDevice, family: GamepadFamily = this.gamepadFamily): void {
     if (device === this.inputDevice && family === this.gamepadFamily) return;
     this.inputDevice = device; this.gamepadFamily = family; this.root.dataset.inputDevice = device;

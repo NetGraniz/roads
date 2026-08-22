@@ -1,5 +1,12 @@
 import { mpsToKmh } from '../config/speedUnits';
 
+const ENGINE_SOUND_MUTED_KEY = 'quiet-mile-engine-sound-muted';
+
+function loadMuted(): boolean {
+  try { return localStorage.getItem(ENGINE_SOUND_MUTED_KEY) === 'true'; }
+  catch { return false; }
+}
+
 export interface AudioMixLevels {
   engine: number;
   tires: number;
@@ -23,7 +30,7 @@ export function runAudioMixProbe(): boolean {
 }
 
 export class AudioEngine {
-  muted = false;
+  muted = loadMuted();
   private context?: AudioContext;
   private masterGain?: GainNode;
   private engineBus?: GainNode;
@@ -42,6 +49,7 @@ export class AudioEngine {
   toggleMute(): boolean {
     this.muted = !this.muted;
     this.masterGain?.gain.setTargetAtTime(this.muted ? 0 : 0.42, this.context?.currentTime ?? 0, 0.04);
+    try { localStorage.setItem(ENGINE_SOUND_MUTED_KEY, String(this.muted)); } catch { /* Storage can be unavailable. */ }
     return this.muted;
   }
 
@@ -101,7 +109,7 @@ export class AudioEngine {
   private createGraph(): void {
     this.context = new AudioContext();
     this.masterGain = this.context.createGain();
-    this.masterGain.gain.value = 0.42;
+    this.masterGain.gain.value = this.muted ? 0 : 0.42;
     this.masterGain.connect(this.context.destination);
 
     const engineFilter = this.context.createBiquadFilter(); engineFilter.type = 'lowpass'; engineFilter.frequency.value = 520; engineFilter.Q.value = 1.2;

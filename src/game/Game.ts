@@ -92,6 +92,7 @@ export class Game {
     }
     this.odometer.sync(this.vehicle.position);
     this.ui = new UI(root, { dispatch: (action, value) => this.handleGameAction(action, value) });
+    this.ui.setMuted(this.audio.muted);
     this.music = new MusicPlayer(root);
     this.input = new InputManager({
       dispatch: (action, value, valueY, dt) => this.handleGameAction(action, value, valueY, dt),
