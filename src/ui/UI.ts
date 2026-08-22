@@ -19,6 +19,7 @@ export class UI {
   private readonly autoStatus: HTMLElement;
   private readonly soundButton: HTMLButtonElement;
   private readonly touchSoundButton: HTMLButtonElement;
+  private readonly autoTouchButton: HTMLButtonElement;
   private readonly startScreen: HTMLElement;
   private readonly orientationHint: HTMLElement;
   private readonly debugPanel: HTMLElement;
@@ -63,10 +64,14 @@ export class UI {
           <div class="touch-controls">
             <div id="steering" class="steering" aria-label="Рулевое управление"><span>‹</span><b>РУЛЬ</b><span>›</span></div>
             <div class="pedals"><button id="brake" class="pedal brake">ТОРМОЗ</button><button id="throttle" class="pedal gas">ГАЗ</button></div>
-            <button id="auto-touch" class="auto-touch">AUTO</button>
             <button id="reset-touch" class="reset-touch">RESET</button>
-            <button id="graphics-touch" class="graphics-touch" aria-label="Настройки графики">НАСТРОЙКИ</button>
-            <button id="sound-touch" class="sound-touch" aria-label="Включить или выключить звук двигателя">ENGINE SOUND ON</button>
+            <div class="mobile-action-stack">
+              <div class="quick-controls">
+                <button id="auto-touch" class="auto-touch">AUTO</button>
+                <button id="sound-touch" class="sound-touch" aria-label="Включить или выключить звук двигателя">ENGINE SOUND ON</button>
+              </div>
+              <button id="graphics-touch" class="graphics-touch" aria-label="Настройки графики">НАСТРОЙКИ</button>
+            </div>
           </div>
         </div>
         <div class="orientation-hint" id="orientation-hint">Поверните устройство горизонтально<br><small>так дорога раскрывается шире</small></div>
@@ -89,6 +94,7 @@ export class UI {
     this.tripDistance = this.required('trip-distance'); this.totalDistance = this.required('total-distance');
     this.autoStatus = this.required('auto-status'); this.soundButton = this.required('sound') as HTMLButtonElement;
     this.touchSoundButton = this.required('sound-touch') as HTMLButtonElement;
+    this.autoTouchButton = this.required('auto-touch') as HTMLButtonElement;
     this.startScreen = this.required('start-screen'); this.orientationHint = this.required('orientation-hint');
     this.debugPanel = this.required('debug-panel');
     this.cruisePanel = this.required('cruise-panel');
@@ -99,7 +105,7 @@ export class UI {
     this.controlsCopy = this.required('controls-copy');
     this.controlHints = this.required('control-hints');
     this.required('start').addEventListener('click', () => actions.dispatch('start'));
-    this.required('auto-touch').addEventListener('click', () => actions.dispatch('autopilot'));
+    this.autoTouchButton.addEventListener('click', () => actions.dispatch('autopilot'));
     this.required('reset-touch').addEventListener('click', () => actions.dispatch('recover'));
     this.required('reset').addEventListener('click', () => actions.dispatch('recover'));
     this.soundButton.addEventListener('click', () => actions.dispatch('mute'));
@@ -124,6 +130,8 @@ export class UI {
     this.rpmFill.style.transform = `scaleX(${Math.max(0, Math.min(1, (rpm - 900) / 5600))})`;
     this.autoStatus.classList.toggle('active', auto);
     this.autoStatus.innerHTML = `<i></i>AUTO ${auto ? 'ON' : 'OFF'}`;
+    this.autoTouchButton.textContent = `AUTO ${auto ? 'ON' : 'OFF'}`;
+    this.autoTouchButton.setAttribute('aria-pressed', String(auto));
     const active = auto || cruise.enabled;
     const mode = auto ? (cruise.accelerating ? 'BOOST' : 'AUTO') : cruise.enabled ? (cruise.accelerating ? 'BOOST' : 'CRUISE') : 'READY';
     this.cruisePanel.classList.toggle('active', active);
