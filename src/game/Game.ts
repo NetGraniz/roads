@@ -28,6 +28,8 @@ import { Atmosphere } from '../world/Atmosphere';
 import { proceduralVegetationFactory } from '../world/ProceduralVegetationFactory';
 import { updateWaterTime } from '../world/WorldMaterials';
 import { runRegionScheduleProbe, type SpecialWorldRegionType } from '../world/WorldRegionDirector';
+import type { ActiveRoadsideLandmarkType } from '../world/roadside/RoadsideLandmarkTypes';
+import { runRoadsideLandmarkScheduleProbe } from '../world/roadside/RoadsideLandmarkDirector';
 import { CameraController } from './CameraController';
 import { createVehicleEnvironment } from './VehicleEnvironment';
 import { getNormalizedSpeedEffect, runSpeedEffectsProbe, SpeedStreakPass } from './SpeedEffects';
@@ -154,6 +156,9 @@ export class Game {
       const regionProbe = runRegionScheduleProbe(CONFIG.seed);
       this.renderer.domElement.dataset.regionScheduleProbe = regionProbe.passed ? 'passed' : 'failed';
       this.renderer.domElement.dataset.regionScheduleResults = JSON.stringify(regionProbe);
+      const landmarkProbe = runRoadsideLandmarkScheduleProbe(CONFIG.seed, this.world.road.regions);
+      this.renderer.domElement.dataset.landmarkScheduleProbe = landmarkProbe.passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.landmarkScheduleResults = JSON.stringify(landmarkProbe);
       this.renderer.domElement.dataset.bridgeSurfaceProbe = this.world.road.runBridgeSurfaceProbe() ? 'passed' : 'failed';
       this.renderer.domElement.dataset.riverCorridorProbe = this.world.road.runRiverCorridorProbe() ? 'passed' : 'failed';
       this.renderer.domElement.dataset.regionContinuityProbe = this.world.road.runRegionContinuityProbe() ? 'passed' : 'failed';
@@ -165,6 +170,9 @@ export class Game {
       const lifecycle = this.world.runRegionLifecycleProbe();
       this.renderer.domElement.dataset.regionLifecycleProbe = lifecycle.passed ? 'passed' : 'failed';
       this.renderer.domElement.dataset.regionLifecycleResults = JSON.stringify(lifecycle);
+      const landmarkLifecycle = this.world.runRoadsideLandmarkLifecycleProbe();
+      this.renderer.domElement.dataset.landmarkLifecycleProbe = landmarkLifecycle.passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.landmarkLifecycleResults = JSON.stringify(landmarkLifecycle);
     }
     addEventListener('resize', this.onResize);
     addEventListener('pagehide', () => this.odometer.flush());
@@ -235,6 +243,12 @@ export class Game {
     else if (action === 'jumpFields') this.jumpToRegion('fields');
     else if (action === 'jumpCoast') this.jumpToRegion('coast');
     else if (action === 'jumpRiver') this.jumpToRegion('river_bridge');
+    else if (action === 'jumpGas') this.jumpToLandmark('gas_station');
+    else if (action === 'jumpRest') this.jumpToLandmark('rest_area');
+    else if (action === 'jumpOverlook') this.jumpToLandmark('scenic_overlook');
+    else if (action === 'jumpFarm') this.jumpToLandmark('farm');
+    else if (action === 'jumpDiner') this.jumpToLandmark('diner_motel');
+    else if (action === 'jumpUtility') this.jumpToLandmark('utility_area');
   }
 
   private startFromMenu(): void {
@@ -286,6 +300,13 @@ export class Game {
     this.cameraController.snapTo(this.vehicle);
     this.world.updateCameraLods(this.camera.position, true);
     this.accumulator = 0;
+  }
+  private jumpToLandmark(type: ActiveRoadsideLandmarkType): void {
+    if (!import.meta.env.DEV) return;
+    const landmark = this.world.road.landmarks.next(this.vehicle.roadDistance, type);
+    const target = Math.max(0, landmark.roadDistance - 180);
+    this.vehicle.reset(target); this.odometer.sync(this.vehicle.position); this.world.update(target, true);
+    this.cameraController.snapTo(this.vehicle); this.world.updateCameraLods(this.camera.position, true); this.accumulator = 0;
   }
   private toggleDebug(): void {
     this.debugEnabled = !this.debugEnabled;
@@ -345,6 +366,7 @@ export class Game {
     this.atmosphere.update(this.vehicle.renderPosition, frameDelta);
     this.renderer.toneMappingExposure = this.atmosphere.exposure;
     this.vehicle.updateLighting(this.atmosphere.getNightFactor(), this.settings);
+    this.world.updateRoadsideLighting(this.atmosphere.getNightFactor());
     proceduralVegetationFactory.updateWind(time * 0.001);
     updateWaterTime(time * 0.001);
     this.audio.update(this.vehicle.speed, !this.vehicle.onRoad, this.vehicle.rpm);
@@ -457,6 +479,7 @@ export class Game {
     const nextFields = this.world.road.regions.nextSpecial(this.vehicle.roadDistance, 'fields');
     const nextCoast = this.world.road.regions.nextSpecial(this.vehicle.roadDistance, 'coast');
     const nextRiverBridge = this.world.road.regions.nextSpecial(this.vehicle.roadDistance, 'river_bridge');
+    const landmark = this.world.getRoadsideLandmarkDebug(this.vehicle.roadDistance);
     if (!this.world.hasChunk(this.vehicle.currentChunkIndex)) this.worldInvariantFailures++;
     const cameraDistance = this.camera.position.distanceTo(this.vehicle.renderPosition);
     this.renderer.domElement.dataset.progress = this.vehicle.roadDistance.toFixed(1);
@@ -507,6 +530,15 @@ export class Game {
     this.renderer.domElement.dataset.geometries = this.renderer.info.memory.geometries.toString();
     this.renderer.domElement.dataset.textures = this.renderer.info.memory.textures.toString();
     this.renderer.domElement.dataset.roadsideFeatures = stats.roadsideFeatures.toString();
+    this.renderer.domElement.dataset.currentLandmark = landmark.currentType;
+    this.renderer.domElement.dataset.landmarkId = landmark.landmarkId.toString();
+    this.renderer.domElement.dataset.landmarkVariant = landmark.variantId.toString();
+    this.renderer.domElement.dataset.landmarkDistance = landmark.roadDistance.toFixed(1);
+    this.renderer.domElement.dataset.nextLandmarkType = landmark.nextType;
+    this.renderer.domElement.dataset.distanceToNextLandmark = landmark.distanceToNext.toFixed(1);
+    this.renderer.domElement.dataset.activeLandmarks = landmark.active.toString();
+    this.renderer.domElement.dataset.landmarkLights = landmark.lights.toString();
+    this.renderer.domElement.dataset.landmarkDrawCalls = landmark.drawCalls.toString();
     this.renderer.domElement.dataset.currentRegion = region.type;
     this.renderer.domElement.dataset.regionId = region.regionId.toString();
     this.renderer.domElement.dataset.regionStart = region.startDistance.toFixed(1);
@@ -565,7 +597,8 @@ export class Game {
       `ACTIVE ROAD/TERRAIN/VEGETATION ${stats.chunks}/${stats.chunks}/${stats.chunks}`,
       `RANGE ${stats.oldestActiveChunk}..${stats.newestActiveChunk}  EXPECTED ${stats.activeStart}..${stats.activeEnd} (${stats.expectedActiveChunks})  POOL ${stats.pooledChunks}`,
       `ORIGIN Z ${stats.originOffsetZ.toFixed(1)}  VEGETATION ${stats.vegetationInstances}`,
-      `ROADSIDE FEATURES ${stats.roadsideFeatures}`,
+      `LANDMARK ${landmark.currentType.toUpperCase()}  ID ${landmark.landmarkId}  VAR ${landmark.variantId}  AT ${landmark.roadDistance < 0 ? '—' : (landmark.roadDistance/1000).toFixed(2)+' km'}`,
+      `NEXT LANDMARK ${landmark.nextType.toUpperCase()} IN ${(landmark.distanceToNext/1000).toFixed(1)} km  ACTIVE ${landmark.active}  LIGHTS ${landmark.lights}  DRAWS ${landmark.drawCalls}`,
       `CRUISE ${this.cruise.enabled ? 'ON' : 'OFF'}  TARGET ${this.cruise.targetKph} km/h  ${this.cruise.accelerating ? 'BOOST' : ''}`,
       `GEAR ${this.vehicle.gear}/6  RPM ${this.vehicle.rpm.toFixed(0)}`,
       `CAM ${this.camera.position.x.toFixed(1)}, ${this.camera.position.y.toFixed(1)}, ${this.camera.position.z.toFixed(1)}  D ${cameraDistance.toFixed(1)}`,
@@ -576,6 +609,7 @@ export class Game {
       `SUN ${shadowState.sun.x.toFixed(1)}, ${shadowState.sun.y.toFixed(1)}, ${shadowState.sun.z.toFixed(1)}  TARGET ${shadowState.target.x.toFixed(1)}, ${shadowState.target.y.toFixed(1)}, ${shadowState.target.z.toFixed(1)}`,
       `SHADOW ${shadowState.bounds}  INSPECT ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)  WIREFRAME F6`,
       `DEV REGION JUMPS F8 FIELDS / F9 COAST / F10 RIVER_BRIDGE`,
+      `DEV LANDMARK JUMPS SHIFT+1 GAS / 2 REST / 3 VIEW / 4 FARM / 5 DINER / 6 UTILITY`,
       `DRAWS ${this.renderer.info.render.calls}  TRIANGLES ${this.renderer.info.render.triangles}`,
       `SCENE OBJECTS ${stats.sceneObjects}  GEOMETRIES ${this.renderer.info.memory.geometries}  TEXTURES ${this.renderer.info.memory.textures}`,
       `RENDER ${(this.settings.renderScale*100).toFixed(0)}%  DRAW ${this.settings.drawDistance}m  SHADOW ${this.settings.shadowResolution}`,

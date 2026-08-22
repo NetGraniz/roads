@@ -8,7 +8,8 @@ export type GameAction = 'accelerate' | 'brake' | 'steer' | 'handbrake' | 'camer
   | 'menuConfirm' | 'menuBack' | 'menuUp' | 'menuDown' | 'menuLeft' | 'menuRight'
   | 'start' | 'autopilot' | 'mute' | 'cruiseToggle' | 'cruiseSet' | 'toggleDebug'
   | 'toggleVegetationDebug' | 'toggleFreeCamera' | 'toggleVehicleWireframe'
-  | 'jumpFields' | 'jumpCoast' | 'jumpRiver' | 'orbitCamera';
+  | 'jumpFields' | 'jumpCoast' | 'jumpRiver' | 'jumpGas' | 'jumpRest' | 'jumpOverlook'
+  | 'jumpFarm' | 'jumpDiner' | 'jumpUtility' | 'orbitCamera';
 
 export interface VehicleInputState { steering: number; throttle: number; brake: number; handbrake: number }
 export interface GamepadDebugState {
@@ -265,6 +266,12 @@ export class InputManager {
       if (import.meta.env.DEV && event.code === 'F8') { event.preventDefault(); this.fire('jumpFields'); }
       if (import.meta.env.DEV && event.code === 'F9') { event.preventDefault(); this.fire('jumpCoast'); }
       if (import.meta.env.DEV && event.code === 'F10') { event.preventDefault(); this.fire('jumpRiver'); }
+      if (import.meta.env.DEV && event.shiftKey && event.code === 'Digit1') this.fire('jumpGas');
+      if (import.meta.env.DEV && event.shiftKey && event.code === 'Digit2') this.fire('jumpRest');
+      if (import.meta.env.DEV && event.shiftKey && event.code === 'Digit3') this.fire('jumpOverlook');
+      if (import.meta.env.DEV && event.shiftKey && event.code === 'Digit4') this.fire('jumpFarm');
+      if (import.meta.env.DEV && event.shiftKey && event.code === 'Digit5') this.fire('jumpDiner');
+      if (import.meta.env.DEV && event.shiftKey && event.code === 'Digit6') this.fire('jumpUtility');
     }
     this.keys.add(event.code);
   };
