@@ -2,7 +2,7 @@ import { Color, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Quaterni
 import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { hash01 } from './SeededRandom';
 import type { RoadGenerator, RoadSample } from './RoadGenerator';
-import type { RoadsideFeature } from './RoadsideFeature';
+import type { RoadsideLandmarkRenderer } from './roadside/RoadsideLandmarkRenderer';
 import type { GroundLodVariant, ProceduralVegetationFactory, TreeLodVariant, VegetationGeometry } from './ProceduralVegetationFactory';
 import type { GraphicsSettings } from '../config/GraphicsSettings';
 import type { FieldParcelSample } from './FieldParcelSystem';
@@ -58,7 +58,7 @@ export class VegetationChunkRenderer {
   private logicalCount = 0;
   private lodDirty = true;
 
-  constructor(private readonly road: RoadGenerator, private readonly roadsideFeature: RoadsideFeature,
+  constructor(private readonly road: RoadGenerator, private readonly roadsideFeature: RoadsideLandmarkRenderer,
     factory: ProceduralVegetationFactory) {
     this.sample = road.sample(0);
     this.fieldSample = road.fieldParcels.createSample();

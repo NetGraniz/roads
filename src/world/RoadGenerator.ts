@@ -3,6 +3,8 @@ import { CONFIG } from '../config/gameConfig';
 import { hash01 } from './SeededRandom';
 import { WorldRegionDirector, type WorldRegionSample } from './WorldRegionDirector';
 import { FieldParcelSystem } from './FieldParcelSystem';
+import { RoadsideLandmarkDirector } from './roadside/RoadsideLandmarkDirector';
+import type { RoadsideLandmarkPlacement, RoadsideLandmarkScheduleEntry } from './roadside/RoadsideLandmarkTypes';
 
 export interface RoadSample {
   position: Vector3;
@@ -19,17 +21,6 @@ export interface RoadProjection extends RoadSample {
   lateralOffset: number;
 }
 
-export type RoadsideFeatureType = 'none' | 'station' | 'rest';
-
-export interface RoadsideFeaturePlacement {
-  type: RoadsideFeatureType;
-  position: Vector3;
-  roadDistance: number;
-  lateralPosition: number;
-  heading: number;
-  side: number;
-}
-
 export interface GroundSurface {
   height: number;
   paved: boolean;
@@ -38,19 +29,22 @@ export interface GroundSurface {
 export class RoadGenerator {
   readonly regions: WorldRegionDirector;
   readonly fieldParcels: FieldParcelSystem;
+  readonly landmarks: RoadsideLandmarkDirector;
   private readonly phases: number[];
   private readonly regionSample: WorldRegionSample;
   private readonly featureSample: RoadSample;
-  private readonly featurePlacement: RoadsideFeaturePlacement;
+  private readonly landmarkPlacement: RoadsideLandmarkPlacement;
+  private readonly nearbyLandmarks: RoadsideLandmarkScheduleEntry[] = [];
   private originOffsetZ = 0;
 
   constructor(readonly seed: number = CONFIG.seed) {
     this.regions = new WorldRegionDirector(seed);
     this.fieldParcels = new FieldParcelSystem(seed);
+    this.landmarks = new RoadsideLandmarkDirector(seed, this.regions);
     this.phases = [0, 1, 2, 3, 4].map((i) => hash01(seed, i) * Math.PI * 2);
     this.regionSample = this.regions.sample(0);
     this.featureSample = this.createSample();
-    this.featurePlacement = this.createRoadsideFeaturePlacement();
+    this.landmarkPlacement = this.createRoadsideLandmarkPlacement();
   }
 
   createSample(): RoadSample {
@@ -61,29 +55,16 @@ export class RoadGenerator {
     return { ...this.createSample(), roadDistance: 0, chunkIndex: 0, lateralOffset: 0 };
   }
 
-  createRoadsideFeaturePlacement(): RoadsideFeaturePlacement {
-    return { type: 'none', position: new Vector3(), roadDistance: 0, lateralPosition: 0, heading: 0, side: 1 };
+  createRoadsideLandmarkPlacement(): RoadsideLandmarkPlacement {
+    return { type: 'gas_station', landmarkId: 0, variantId: 0, position: new Vector3(), roadDistance: 0,
+      lateralOffset: 0, heading: 0, side: 1, regionType: 'forest', footprintWidth: 1, footprintDepth: 1,
+      entranceDistance: 0, surface: 'paved' };
   }
 
-  getRoadsideFeaturePlacement(chunkIndex: number, target: RoadsideFeaturePlacement): boolean {
-    const region = this.regions.sample((chunkIndex + 0.5) * CONFIG.road.chunkLength, this.regionSample);
-    if ((region.type === 'coast' || region.type === 'river_bridge') && region.blend > 0.2) {
-      target.type = 'none';
-      return false;
-    }
-    const roll = chunkIndex < 3 ? 1 : hash01(this.seed + 901, chunkIndex, 0);
-    target.type = roll < 0.045 ? 'station' : roll < 0.115 ? 'rest' : 'none';
-    if (target.type === 'none') return false;
-    target.roadDistance = chunkIndex * CONFIG.road.chunkLength + CONFIG.road.chunkLength *
-      (0.28 + hash01(this.seed + 902, chunkIndex, 1) * 0.44);
-    target.side = hash01(this.seed + 903, chunkIndex, 2) > 0.5 ? 1 : -1;
-    target.lateralPosition = target.side * (target.type === 'station' ? 17.2 : 15.2);
-    const sample = this.sample(target.roadDistance, this.featureSample);
-    target.position.copy(sample.position).addScaledVector(sample.right, target.lateralPosition);
-    // Roadside pads share the road's elevation so the connector stays gently driveable.
-    target.position.y = sample.position.y - 0.02;
-    target.heading = sample.heading + (target.side < 0 ? Math.PI : 0);
-    return true;
+  getRoadsideLandmarkPlacement(chunkIndex: number, target: RoadsideLandmarkPlacement): boolean {
+    const entry = this.landmarks.getForChunk(chunkIndex);
+    if (!entry) return false;
+    this.resolveLandmarkPlacement(entry, target); return true;
   }
 
   sample(s: number, target = this.createSample()): RoadSample {
@@ -132,13 +113,13 @@ export class RoadGenerator {
     let result = this.naturalTerrainHeight(x, renderZ);
     result = this.flattenStartArea(x, renderZ, result);
     const s = Math.max(0, this.originOffsetZ - renderZ);
-    const centerChunk = Math.floor(s / CONFIG.road.chunkLength);
-    for (let chunk = Math.max(3, centerChunk - 1); chunk <= centerChunk + 1; chunk++) {
-      if (!this.getRoadsideFeaturePlacement(chunk, this.featurePlacement)) continue;
-      const signedDistance = this.roadsideShapeDistance(x, renderZ, this.featurePlacement);
+    this.landmarks.findNearby(s, 100, this.nearbyLandmarks);
+    for (const entry of this.nearbyLandmarks) {
+      this.resolveLandmarkPlacement(entry, this.landmarkPlacement);
+      const signedDistance = this.roadsideShapeDistance(x, renderZ, this.landmarkPlacement);
       if (signedDistance >= 8) continue;
       const weight = signedDistance <= 0 ? 1 : this.smoothstep(1 - signedDistance / 8);
-      result += (this.featurePlacement.position.y - result) * weight;
+      result += (this.landmarkPlacement.position.y - result) * weight;
     }
     return result;
   }
@@ -162,11 +143,11 @@ export class RoadGenerator {
         return target;
       }
     }
-    const centerChunk = Math.floor(s / CONFIG.road.chunkLength);
-    for (let chunk = Math.max(3, centerChunk - 1); chunk <= centerChunk + 1; chunk++) {
-      if (!this.getRoadsideFeaturePlacement(chunk, this.featurePlacement)) continue;
-      if (this.roadsideShapeDistance(x, renderZ, this.featurePlacement) <= 0) {
-        target.height = this.featurePlacement.position.y + 0.08;
+    this.landmarks.findNearby(s, 100, this.nearbyLandmarks);
+    for (const entry of this.nearbyLandmarks) {
+      this.resolveLandmarkPlacement(entry, this.landmarkPlacement);
+      if (this.roadsideShapeDistance(x, renderZ, this.landmarkPlacement) <= 0) {
+        target.height = this.landmarkPlacement.position.y + 0.08;
         target.paved = true;
         return target;
       }
@@ -188,17 +169,31 @@ export class RoadGenerator {
 
   adjustSceneryLateral(roadDistance: number, lateral: number): number {
     const region = this.regions.sample(roadDistance, this.regionSample);
+    let adjusted = lateral;
     if (region.type === 'coast' && region.blend > 0.15 && Math.sign(lateral) === region.waterSide) {
-      return -region.waterSide * Math.max(10, Math.abs(lateral));
+      adjusted = -region.waterSide * Math.max(10, Math.abs(lateral));
     }
     if (region.type === 'river_bridge') {
       const strength = region.blend * this.bridgeValleyInfluence(roadDistance, region);
-      if (strength <= 0.04) return lateral;
-      const side = lateral < 0 ? -1 : 1;
-      const exclusionDistance = 170 + strength * 550;
-      return side * Math.max(Math.abs(lateral), exclusionDistance);
+      if (strength > 0.04) {
+        const side = adjusted < 0 ? -1 : 1;
+        const exclusionDistance = 170 + strength * 550;
+        adjusted = side * Math.max(Math.abs(adjusted), exclusionDistance);
+      }
     }
-    return lateral;
+    return this.adjustLandmarkScenery(roadDistance, adjusted);
+  }
+
+  adjustLandmarkScenery(roadDistance: number, lateral: number): number {
+    this.landmarks.findNearby(roadDistance, 80, this.nearbyLandmarks);
+    let adjusted = lateral;
+    for (const entry of this.nearbyLandmarks) {
+      if (Math.sign(adjusted) !== entry.side || Math.abs(roadDistance - entry.roadDistance) > entry.footprintDepth * .5 + 12) continue;
+      const center = this.getLandmarkLateralOffset(entry);
+      const edge = Math.abs(center) + entry.footprintWidth * .5 + 10;
+      if (Math.abs(adjusted) < edge) adjusted = entry.side * edge;
+    }
+    return adjusted;
   }
 
   getMaximumRoadGroundGap(maxDistance = 10_000): number {
@@ -219,24 +214,24 @@ export class RoadGenerator {
     return maximum;
   }
 
-  runRoadsideSurfaceProbe(maxChunks = 120): boolean {
-    const placement = this.createRoadsideFeaturePlacement();
+  runRoadsideSurfaceProbe(maxDistance = 150_000): boolean {
+    const placement = this.createRoadsideLandmarkPlacement();
     const surface: GroundSurface = { height: 0, paved: false };
     const sample = this.createSample();
     const point = new Vector3();
     let found = 0;
-    for (let chunk = 3; chunk <= maxChunks; chunk++) {
-      if (!this.getRoadsideFeaturePlacement(chunk, placement)) continue;
+    for (const entry of this.landmarks.getSchedule(maxDistance)) {
+      this.resolveLandmarkPlacement(entry, placement);
       found++;
       this.getDrivingSurface(placement.position.x, placement.position.z, surface);
       if (!surface.paved || Math.abs(surface.height - (placement.position.y + 0.08)) > 0.01) return false;
       this.sample(placement.roadDistance, sample);
-      const halfWidth = placement.type === 'station' ? 9.5 : 8;
+      const halfWidth = placement.footprintWidth * .5;
       point.copy(placement.position).addScaledVector(sample.right, placement.side * (-halfWidth - 0.35));
       this.getDrivingSurface(point.x, point.z, surface);
       if (!surface.paved) return false;
     }
-    return found >= 4;
+    return found >= 8;
   }
 
   runBridgeSurfaceProbe(): boolean {
@@ -355,7 +350,7 @@ export class RoadGenerator {
     );
   }
 
-  private roadsideShapeDistance(x: number, renderZ: number, placement: RoadsideFeaturePlacement): number {
+  private roadsideShapeDistance(x: number, renderZ: number, placement: RoadsideLandmarkPlacement): number {
     const sample = this.sample(placement.roadDistance, this.featureSample);
     const horizontalLength = Math.hypot(sample.tangent.x, sample.tangent.z);
     const forwardX = sample.tangent.x / horizontalLength;
@@ -363,16 +358,32 @@ export class RoadGenerator {
     const dx = x - placement.position.x;
     const dz = renderZ - placement.position.z;
     const localX = (dx * sample.right.x + dz * sample.right.z) * placement.side;
-    const localZ = -(dx * forwardX + dz * forwardZ) * placement.side;
-    const halfWidth = placement.type === 'station' ? 9.5 : 8;
-    const halfDepth = placement.type === 'station' ? 10 : 8.5;
-    const roadEdge = -Math.abs(placement.lateralPosition) + CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth;
+    const localZ = dx * forwardX + dz * forwardZ;
+    const halfWidth = placement.footprintWidth * .5;
+    const halfDepth = placement.footprintDepth * .5;
+    const roadEdge = -Math.abs(placement.lateralOffset) + CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth;
     const connectorCenter = (roadEdge - halfWidth) * 0.5;
     const connectorHalfWidth = Math.abs(roadEdge + halfWidth) * 0.5 + 0.5;
     return Math.min(
       this.rectangleDistance(localX, localZ, halfWidth, halfDepth),
       this.rectangleDistance(localX - connectorCenter, localZ, connectorHalfWidth, 4.2)
     );
+  }
+
+  private resolveLandmarkPlacement(entry: RoadsideLandmarkScheduleEntry, target: RoadsideLandmarkPlacement): void {
+    Object.assign(target, entry);
+    target.lateralOffset = this.getLandmarkLateralOffset(entry);
+    const sample = this.sample(entry.roadDistance, this.featureSample);
+    target.position.copy(sample.position).addScaledVector(sample.right, target.lateralOffset);
+    target.position.y = sample.position.y - .02;
+    target.heading = sample.heading + (entry.side < 0 ? Math.PI : 0);
+  }
+
+  private getLandmarkLateralOffset(entry: RoadsideLandmarkScheduleEntry): number {
+    const roadEdge = CONFIG.road.width * .5 + CONFIG.road.shoulderWidth;
+    const extra = entry.type === 'farm' ? 22 + hash01(this.seed + 977, entry.landmarkId, 0) * 32
+      : entry.type === 'scenic_overlook' ? 1.4 : 2.4;
+    return entry.side * (roadEdge + entry.footprintWidth * .5 + extra);
   }
 
   private rectangleDistance(x: number, z: number, halfWidth: number, halfDepth: number): number {

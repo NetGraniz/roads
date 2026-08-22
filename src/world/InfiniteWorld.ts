@@ -5,6 +5,8 @@ import { StartArea } from './StartArea';
 import { proceduralVegetationFactory } from './ProceduralVegetationFactory';
 import { WorldChunk } from './WorldChunk';
 import type { GraphicsSettings } from '../config/GraphicsSettings';
+import { updateLandmarkNightMaterials } from './roadside/RoadsideLandmarkResources';
+import { ACTIVE_LANDMARK_TYPES, type ActiveRoadsideLandmarkType } from './roadside/RoadsideLandmarkTypes';
 
 export interface WorldDebugStats {
   chunks: number;
@@ -17,6 +19,8 @@ export interface WorldDebugStats {
   vegetationInstances: number;
   vegetationLayoutFingerprint: number;
   roadsideFeatures: number;
+  landmarkLights: number;
+  landmarkDrawCalls: number;
   treesNear: number;
   treesMid: number;
   treesFar: number;
@@ -47,6 +51,16 @@ export interface RegionLifecycleProbeResult {
   maximumActiveChunks: number;
   maximumSceneObjects: number;
   maximumBridgeSections: number;
+}
+
+export interface RoadsideLandmarkDebug {
+  currentType: ActiveRoadsideLandmarkType | 'none'; landmarkId: number; variantId: number; roadDistance: number;
+  nextType: ActiveRoadsideLandmarkType; distanceToNext: number; active: number; lights: number; drawCalls: number;
+}
+export interface RoadsideLandmarkLifecycleProbeResult {
+  passed: boolean; distanceTested: number; typesSeen: ActiveRoadsideLandmarkType[];
+  maximumActive: number; maximumLights: number; maximumSceneObjects: number;
+  floatingOriginStable: boolean; nightCleanup: boolean;
 }
 
 /** Transactional streaming keyed by stable logical chunk indices. */
@@ -135,6 +149,11 @@ export class InfiniteWorld {
       chunk.updateVegetationLod(cameraPosition);
       break;
     }
+  }
+
+  updateRoadsideLighting(nightFactor: number): void {
+    updateLandmarkNightMaterials(nightFactor);
+    for (const chunk of this.activeChunks.values()) chunk.updateRoadsideLighting(nightFactor);
   }
 
   setQuality(profile: GraphicsProfile): void {
@@ -283,6 +302,7 @@ export class InfiniteWorld {
     let vegetationInstances = 0;
     let vegetationLayoutFingerprint = 2166136261;
     let roadsideFeatures = 0;
+    let landmarkLights = 0; let landmarkDrawCalls = 0;
     let bridgeSections = 0;
     let treesNear = 0; let treesMid = 0; let treesFar = 0;
     let shrubs = 0; let grassPlants = 0; let ferns = 0;
@@ -294,6 +314,8 @@ export class InfiniteWorld {
       newestActiveChunk = Math.max(newestActiveChunk, index);
       vegetationInstances += chunk.getVegetationInstanceCount();
       roadsideFeatures += chunk.getRoadsideFeatureCount();
+      const landmark = chunk.getRoadsideLandmarkStats();
+      landmarkLights += landmark.lights; landmarkDrawCalls += landmark.drawCalls;
       bridgeSections += chunk.getBridgeSectionCount();
       const vegetation = chunk.getVegetationStats();
       treesNear += vegetation.treesNear; treesMid += vegetation.treesMid; treesFar += vegetation.treesFar;
@@ -315,11 +337,54 @@ export class InfiniteWorld {
       originOffsetZ: this.road.getOriginOffsetZ(),
       vegetationInstances,
       vegetationLayoutFingerprint: vegetationLayoutFingerprint >>> 0,
-      roadsideFeatures, bridgeSections, treesNear, treesMid, treesFar, shrubs, grassPlants, ferns,
+      roadsideFeatures, landmarkLights, landmarkDrawCalls, bridgeSections, treesNear, treesMid, treesFar, shrubs, grassPlants, ferns,
       oldestActiveChunk: Number.isFinite(oldestActiveChunk) ? oldestActiveChunk : -1,
       newestActiveChunk: Number.isFinite(newestActiveChunk) ? newestActiveChunk : -1,
       expectedActiveChunks: Math.max(0, this.activeEnd - this.activeStart + 1)
     };
+  }
+
+  runRoadsideLandmarkLifecycleProbe(maxDistance = 500_000): RoadsideLandmarkLifecycleProbeResult {
+    const originalDistance = this.lastRoadDistance; const originalOrigin = this.road.getOriginOffsetZ();
+    const typesSeen = new Set<ActiveRoadsideLandmarkType>(); let maximumActive = 0; let maximumLights = 0;
+    let maximumSceneObjects = 0; let floatingOriginStable = true; let nightCleanup = true;
+    const schedule = this.road.landmarks.getSchedule(maxDistance);
+    for (let index = 0; index < schedule.length; index++) {
+      const entry = schedule[index]; this.update(entry.roadDistance, true); this.updateRoadsideLighting(1);
+      const before = this.getRoadsideLandmarkDebug(entry.roadDistance); const stats = this.getDebugStats();
+      typesSeen.add(entry.type); maximumActive = Math.max(maximumActive, before.active);
+      maximumLights = Math.max(maximumLights, before.lights); maximumSceneObjects = Math.max(maximumSceneObjects, stats.sceneObjects);
+      if (before.lights > before.active * 4 || stats.chunks !== stats.expectedActiveChunks) nightCleanup = false;
+      if (index > 0 && index % 18 === 0) {
+        const currentId = before.currentType === 'none' ? entry.landmarkId : before.landmarkId;
+        this.shiftOrigin(173.5, entry.roadDistance); this.update(entry.roadDistance);
+        const after = this.getRoadsideLandmarkDebug(entry.roadDistance);
+        if (after.currentType !== 'none' && after.landmarkId !== currentId) floatingOriginStable = false;
+      }
+    }
+    this.updateRoadsideLighting(0);
+    for (const chunk of this.activeChunks.values()) if (chunk.getRoadsideLandmarkStats().lights !== 0) nightCleanup = false;
+    this.shiftOrigin(originalOrigin - this.road.getOriginOffsetZ(), originalDistance); this.update(originalDistance, true);
+    const completeTypes = ACTIVE_LANDMARK_TYPES.every((type) => typesSeen.has(type));
+    const passed = completeTypes && floatingOriginStable && nightCleanup && maximumActive <= 2 && maximumLights <= 8;
+    return { passed, distanceTested: maxDistance, typesSeen: [...typesSeen], maximumActive,
+      maximumLights, maximumSceneObjects, floatingOriginStable, nightCleanup };
+  }
+
+  getRoadsideLandmarkDebug(roadDistance: number): RoadsideLandmarkDebug {
+    let currentType: ActiveRoadsideLandmarkType | 'none' = 'none'; let landmarkId = -1; let variantId = -1;
+    let landmarkDistance = -1; let closest = Number.POSITIVE_INFINITY; let active = 0; let lights = 0; let drawCalls = 0;
+    for (const chunk of this.activeChunks.values()) {
+      const stats = chunk.getRoadsideLandmarkStats(); active += stats.active; lights += stats.lights; drawCalls += stats.drawCalls;
+      const distance = Math.abs(stats.roadDistance - roadDistance);
+      if (stats.active && distance < closest && distance < 450) {
+        closest = distance; currentType = stats.type; landmarkId = stats.landmarkId;
+        variantId = stats.variantId; landmarkDistance = stats.roadDistance;
+      }
+    }
+    const next = this.road.landmarks.next(roadDistance);
+    return { currentType, landmarkId, variantId, roadDistance: landmarkDistance,
+      nextType: next.type, distanceToNext: next.roadDistance - roadDistance, active, lights, drawCalls };
   }
 
   private ensureRequiredChunks(start: number, end: number, force: boolean): void {

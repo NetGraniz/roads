@@ -5,7 +5,7 @@ import {
 import { CONFIG, type GraphicsProfile } from '../config/gameConfig';
 import { hash01 } from './SeededRandom';
 import { RoadGenerator, type RoadSample } from './RoadGenerator';
-import { RoadsideFeature } from './RoadsideFeature';
+import { RoadsideLandmarkRenderer, type RoadsideLandmarkRenderStats } from './roadside/RoadsideLandmarkRenderer';
 import type { ProceduralVegetationFactory } from './ProceduralVegetationFactory';
 import { VegetationChunkRenderer, type VegetationRenderStats } from './VegetationChunkRenderer';
 import { materials } from './WorldMaterials';
@@ -89,7 +89,7 @@ export class WorldChunk {
   private readonly sampleA: RoadSample;
   private readonly sampleB: RoadSample;
   private readonly fieldSample: FieldParcelSample;
-  private readonly roadsideFeature: RoadsideFeature;
+  private readonly roadsideFeature: RoadsideLandmarkRenderer;
   private readonly vegetation: VegetationChunkRenderer;
   private vegetationScale = 1;
   private objectScale = 1;
@@ -100,7 +100,7 @@ export class WorldChunk {
     this.sampleA = roadGenerator.sample(0);
     this.sampleB = roadGenerator.sample(0);
     this.fieldSample = roadGenerator.fieldParcels.createSample();
-    this.roadsideFeature = new RoadsideFeature(roadGenerator);
+    this.roadsideFeature = new RoadsideLandmarkRenderer(roadGenerator);
     this.vegetation = new VegetationChunkRenderer(roadGenerator, this.roadsideFeature, factory);
     this.group.add(this.leftFarTerrain, this.rightFarTerrain, this.leftMidTerrain, this.rightMidTerrain,
       this.leftTerrain, this.rightTerrain, this.leftSkirt, this.rightSkirt, this.water,
@@ -125,6 +125,7 @@ export class WorldChunk {
   setManualSettings(settings: GraphicsSettings): void {
     this.vegetation.setManualSettings(settings);
     this.objectScale = Math.min(3, settings.objectDensity / 100);
+    this.roadsideFeature.setObjectDensity(this.objectScale);
     this.index = Number.NaN;
   }
 
@@ -172,7 +173,7 @@ export class WorldChunk {
     this.updateWater(start);
     this.updateBridge(start);
     this.updateMarkings(start);
-    this.roadsideFeature.update(index, start);
+    this.roadsideFeature.update(index);
     this.updateScenery(start);
   }
 
@@ -193,6 +194,8 @@ export class WorldChunk {
   getVegetationStats(): VegetationRenderStats { return this.vegetation.getStats(); }
 
   getRoadsideFeatureCount(): number { return this.roadsideFeature.getCount(); }
+  getRoadsideLandmarkStats(): RoadsideLandmarkRenderStats { return this.roadsideFeature.getStats(); }
+  updateRoadsideLighting(nightFactor: number): void { this.roadsideFeature.updateLighting(nightFactor); }
   getBridgeSectionCount(): number { return this.bridgeActive ? 1 : 0; }
 
   getVegetationLogicalPositions(): number[] {
