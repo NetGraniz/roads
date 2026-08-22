@@ -5,6 +5,7 @@ import type { GroundSurface, RoadGenerator, RoadProjection, RoadSample } from '.
 import type { VehicleControls } from './VehicleControls';
 import { VehicleModel } from './VehicleModel';
 import { Transmission } from './Transmission';
+import type { BackfireEvent, VehicleAudioState } from '../audio/VehicleAudioState';
 
 export interface VehicleState {
   position: Vector3;
@@ -64,7 +65,11 @@ export class Vehicle implements VehicleState {
   private shiftJoltTime = 0;
   private shiftJoltDirection = 0;
   private backfirePending = 0;
+  private backfireShiftDirection: -1 | 1 = 1;
   private brakeIntensity = 0;
+  private audioThrottle = 0;
+  private audioSteering = 0;
+  private suspensionTravel = 0;
   private readonly headlights: SpotLight[] = [];
   private lastHeadlightDistance = -1;
 
@@ -97,6 +102,8 @@ export class Vehicle implements VehicleState {
     this.previousBodyJoltOffset = this.bodyJoltOffset;
     const config = VEHICLE_CONFIG;
     this.brakeIntensity = control.brake;
+    this.audioThrottle = MathUtils.clamp(control.throttle, 0, 1);
+    this.audioSteering = MathUtils.clamp(control.steering, -1, 1);
     this.getForwardVector(this.forward);
     this.getRightVector(this.right);
     this.longitudinalVelocity = this.velocity.dot(this.forward);
@@ -119,6 +126,7 @@ export class Vehicle implements VehicleState {
       this.shiftJoltDirection = transmission.shiftDirection;
       if (transmission.backfire) {
         this.backfirePending = Math.max(this.backfirePending, 0.72 + control.throttle * 0.28);
+        this.backfireShiftDirection = transmission.shiftDirection || 1;
         this.vehicleModel.triggerBackfire(this.backfirePending);
       }
     }
@@ -178,6 +186,7 @@ export class Vehicle implements VehicleState {
     this.road.getDrivingSurface(this.position.x, this.position.z, this.groundSurface);
     this.onRoad = onCarriageway || this.groundSurface.paved;
     const surfaceY = onCarriageway ? this.projection.position.y : this.groundSurface.height;
+    this.suspensionTravel = surfaceY + config.groundOffset - this.position.y;
     this.position.y += (surfaceY + config.groundOffset - this.position.y) * (1 - Math.exp(-12 * dt));
     this.group.position.copy(this.position);
     this.group.rotation.y = this.heading;
@@ -219,6 +228,8 @@ export class Vehicle implements VehicleState {
     this.shiftJoltTime = 0;
     this.shiftJoltDirection = 0;
     this.backfirePending = 0;
+    this.audioThrottle = this.audioSteering = this.suspensionTravel = 0;
+    this.brakeIntensity = 0;
     this.bodyPitch = this.previousBodyPitch = 0;
     this.bodyRoll = this.previousBodyRoll = 0;
     this.bodyJoltOffset = this.previousBodyJoltOffset = 0;
@@ -268,10 +279,35 @@ export class Vehicle implements VehicleState {
   getBodyTriangleCount(): number { return this.vehicleModel.bodyTriangleCount; }
   toggleVehicleWireframe(): boolean { return this.vehicleModel.toggleWireframe(); }
   setVehicleSilhouette(enabled: boolean): void { this.vehicleModel.setSilhouette(enabled); }
-  consumeBackfire(): number {
-    const intensity = this.backfirePending;
+  consumeBackfireEvent(target: BackfireEvent): boolean {
+    if (this.backfirePending <= 0) return false;
+    target.intensity = this.backfirePending;
+    target.rpm = this.rpm;
+    target.gear = this.gear;
+    target.shiftDirection = this.backfireShiftDirection;
     this.backfirePending = 0;
-    return intensity;
+    return true;
+  }
+
+  getAudioState(target: VehicleAudioState): VehicleAudioState {
+    const speed = Math.abs(this.longitudinalVelocity);
+    const speedFactor = MathUtils.clamp((speed - 3) / 32, 0, 1);
+    target.speedMps = this.speed;
+    target.rpm = this.rpm;
+    target.gear = this.gear;
+    target.throttle = this.audioThrottle;
+    target.brake = this.brakeIntensity;
+    target.steering = this.audioSteering;
+    target.longitudinalAcceleration = this.longitudinalAcceleration;
+    target.longitudinalSlip = MathUtils.clamp(
+      Math.max(0, this.brakeIntensity - (this.onRoad ? .68 : .32)) * 2.4 * speedFactor,
+      0, 1
+    );
+    target.lateralSlip = MathUtils.clamp(Math.abs(this.lateralVelocity) / Math.max(2, speed * .12), 0, 1);
+    target.suspensionTravel = this.suspensionTravel;
+    target.listenerSide = 0;
+    target.surface = this.onRoad ? 'asphalt' : 'grass';
+    return target;
   }
 
   updateLighting(nightFactor: number, settings: GraphicsSettings): void {

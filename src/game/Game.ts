@@ -1,5 +1,5 @@
 import {
-  ACESFilmicToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector2, WebGLRenderer
+  ACESFilmicToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -8,6 +8,7 @@ import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { AudioEngine, runAudioMixProbe } from '../audio/AudioEngine';
+import type { BackfireEvent, VehicleAudioState } from '../audio/VehicleAudioState';
 import { MusicPlayer, type BassAnalysis } from '../audio/MusicPlayer';
 import { CONFIG, GRAPHICS_PROFILES } from '../config/gameConfig';
 import { loadGraphicsSettings, type GraphicsSettings } from '../config/GraphicsSettings';
@@ -47,6 +48,11 @@ export class Game {
   private readonly autopilot = new AutopilotController(this.world.road);
   private readonly cruise = new CruiseController();
   private readonly audio = new AudioEngine();
+  private readonly vehicleAudioState: VehicleAudioState = { speedMps:0,rpm:900,gear:1,throttle:0,brake:0,
+    steering:0,longitudinalAcceleration:0,longitudinalSlip:0,lateralSlip:0,suspensionTravel:0,listenerSide:0,surface:'asphalt' };
+  private readonly backfireEvent: BackfireEvent = { intensity:0,rpm:900,gear:1,shiftDirection:1 };
+  private readonly audioListenerVector = new Vector3();
+  private readonly audioVehicleRight = new Vector3();
   private readonly ui: UI;
   private readonly music: MusicPlayer;
   private readonly graphicsMenu: GraphicsMenu;
@@ -370,7 +376,12 @@ export class Game {
     this.world.updateRoadsideLighting(this.atmosphere.getNightFactor());
     proceduralVegetationFactory.updateWind(time * 0.001);
     updateWaterTime(time * 0.001);
-    this.audio.update(this.vehicle.speed, !this.vehicle.onRoad, this.vehicle.rpm);
+    this.audio.setPaused(this.graphicsMenu.isOpen());
+    this.vehicle.getAudioState(this.vehicleAudioState);
+    this.audioListenerVector.subVectors(this.camera.position, this.vehicle.renderPosition).normalize();
+    this.vehicle.getRightVector(this.audioVehicleRight);
+    this.vehicleAudioState.listenerSide = this.audioListenerVector.dot(this.audioVehicleRight);
+    this.audio.update(this.vehicleAudioState, frameDelta);
     const odometer = this.odometer.state;
     this.ui.update(this.vehicle.speed, this.autopilot.enabled, this.cruise.state, this.vehicle.gear, this.vehicle.rpm,
       odometer.tripMeters, odometer.totalMeters);
@@ -407,8 +418,7 @@ export class Game {
     if (this.wasOnRoad && !this.vehicle.onRoad) this.input.pulseHaptic(.24, 85);
     this.wasOnRoad = this.vehicle.onRoad;
     this.odometer.record(this.vehicle.position);
-    const backfire = this.vehicle.consumeBackfire();
-    if (backfire > 0) this.audio.triggerBackfire(backfire);
+    if (this.vehicle.consumeBackfireEvent(this.backfireEvent)) this.audio.triggerBackfire(this.backfireEvent);
 
     if (Math.abs(this.vehicle.position.z) > CONFIG.world.floatingOriginThreshold) {
       const deltaZ = -this.vehicle.position.z;
@@ -602,6 +612,10 @@ export class Game {
       `NEXT LANDMARK ${landmark.nextType.toUpperCase()} IN ${(landmark.distanceToNext/1000).toFixed(1)} km  ACTIVE ${landmark.active}  LIGHTS ${landmark.lights}  DRAWS ${landmark.drawCalls}`,
       `CRUISE ${this.cruise.enabled ? 'ON' : 'OFF'}  TARGET ${this.cruise.targetKph} km/h  ${this.cruise.accelerating ? 'BOOST' : ''}`,
       `GEAR ${this.vehicle.gear}/6  RPM ${this.vehicle.rpm.toFixed(0)}`,
+      `AUDIO RPM ${this.audio.debug.rpm.toFixed(0)} G${this.audio.debug.gear} THR ${this.audio.debug.throttle.toFixed(2)} LOAD ${this.audio.debug.engineLoad.toFixed(2)} EXH ${this.audio.debug.exhaustGain.toFixed(3)} INT ${this.audio.debug.intakeGain.toFixed(3)} MECH ${this.audio.debug.mechanicalGain.toFixed(3)}`,
+      `AUDIO ${this.audio.debug.surface.toUpperCase()} ROAD ${this.audio.debug.roadGain.toFixed(3)} BRAKE ${this.audio.debug.brake.toFixed(2)}/${this.audio.debug.brakeGain.toFixed(3)} AIR ${this.audio.debug.airflowGain.toFixed(3)}`,
+      `SLIP LONG ${this.audio.debug.longitudinalSlip.toFixed(2)} LAT ${this.audio.debug.lateralSlip.toFixed(2)} SCRUB ${this.audio.debug.scrubGain.toFixed(3)} SQUEAL ${this.audio.debug.squealGain.toFixed(3)} SUSP ${this.audio.debug.suspensionEvent?'HIT':'—'}`,
+      `BACKFIRE ${this.audio.debug.backfireEvent?'EVENT':'—'} ${this.audio.debug.backfireType} I ${this.audio.debug.backfireIntensity.toFixed(2)} G ${this.audio.debug.backfireGain.toFixed(3)} CD ${this.audio.debug.backfireCooldown.toFixed(2)}`,
       `CAM ${this.camera.position.x.toFixed(1)}, ${this.camera.position.y.toFixed(1)}, ${this.camera.position.z.toFixed(1)}  D ${cameraDistance.toFixed(1)}`,
       `ORBIT yaw ${(cameraState.orbitYaw * 180 / Math.PI).toFixed(1)}° pitch ${(cameraState.orbitPitch * 180 / Math.PI).toFixed(1)}° d ${cameraState.orbitDistance.toFixed(1)}${cameraState.isUserOrbiting ? ' DRAG' : ''}`,
       `GAMEPAD ${gamepad.connected ? 'CONNECTED' : 'NOT CONNECTED'}  ${gamepad.id || '—'}  MAP ${gamepad.standardMapping ? 'STANDARD' : '—'}`,
