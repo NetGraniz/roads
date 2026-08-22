@@ -62,7 +62,7 @@ export class UI {
           </div>
           <div class="top-actions">
             <button id="camera" aria-label="Сменить камеру">КАМЕРА</button>
-            <button id="sound" aria-label="Включить или выключить звук двигателя">ENGINE SOUND ON</button>
+            <button id="sound" aria-label="Включить или выключить игровые звуки">GAME SOUND ON</button>
             <button id="graphics" aria-label="Настройки графики">ГРАФИКА</button>
             <button id="reset" aria-label="Вернуть автомобиль на дорогу">RESET</button>
           </div>
@@ -75,7 +75,7 @@ export class UI {
               <div class="quick-controls">
                 <button id="auto-touch" class="auto-touch">AUTO</button>
                 <button id="camera-touch" class="camera-touch" aria-label="Сменить камеру">КАМЕРА</button>
-                <button id="sound-touch" class="sound-touch" aria-label="Включить или выключить звук двигателя">ENGINE SOUND ON</button>
+                <button id="sound-touch" class="sound-touch" aria-label="Включить или выключить игровые звуки">GAME SOUND ON</button>
               </div>
               <button id="graphics-touch" class="graphics-touch" aria-label="Настройки графики">НАСТРОЙКИ</button>
             </div>
@@ -174,7 +174,7 @@ export class UI {
     }
   }
   setMuted(muted: boolean): void {
-    const label = muted ? 'ENGINE SOUND OFF' : 'ENGINE SOUND ON';
+    const label = muted ? 'GAME SOUND OFF' : 'GAME SOUND ON';
     this.soundButton.textContent = label;
     this.touchSoundButton.textContent = label;
     this.soundButton.setAttribute('aria-pressed', String(!muted));

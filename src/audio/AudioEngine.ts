@@ -1,9 +1,10 @@
 import { mpsToKmh } from '../config/speedUnits';
 import type { BackfireEvent, VehicleAudioState, VehicleSurfaceAudio } from './VehicleAudioState';
 
-const MUTED_KEY = 'quiet-mile-engine-sound-muted';
+const MUTED_KEY = 'quiet-mile-game-sound-muted';
+const LEGACY_MUTED_KEY = 'quiet-mile-engine-sound-muted';
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
-function loadMuted(): boolean { try { return localStorage.getItem(MUTED_KEY) === 'true'; } catch { return false; } }
+function loadMuted(): boolean { try { const value=localStorage.getItem(MUTED_KEY);return value!==null?value==='true':localStorage.getItem(LEGACY_MUTED_KEY)==='true'; } catch { return false; } }
 
 export interface AudioMixLevels { engine: number; tires: number; wind: number }
 export function getAudioMixLevels(kph: number, offroad: boolean): AudioMixLevels {
@@ -47,10 +48,10 @@ export class AudioEngine {
 
   async start():Promise<void>{ if(!this.context)this.createGraph(); await this.context?.resume(); }
   toggleMute():boolean { this.muted=!this.muted; const now=this.context?.currentTime??0;
-    this.engineToggle?.gain.setTargetAtTime(this.muted?0:1,now,.035);
+    this.vehicleMaster?.gain.setTargetAtTime(this.muted||this.paused?0:.72,now,.035);
     try{localStorage.setItem(MUTED_KEY,String(this.muted));}catch{/* unavailable */} return this.muted; }
   setPaused(paused:boolean):void { if(this.paused===paused)return;this.paused=paused;const now=this.context?.currentTime??0;
-    this.vehicleMaster?.gain.setTargetAtTime(paused?0:.72,now,.045); }
+    this.vehicleMaster?.gain.setTargetAtTime(paused||this.muted?0:.72,now,.045); }
 
   update(s:VehicleAudioState,dt:number):void {
     if(!this.context)return; const now=this.context.currentTime,kph=mpsToKmh(Math.abs(s.speedMps));
@@ -101,8 +102,8 @@ export class AudioEngine {
 
   private createGraph():void { const c=this.context=new AudioContext(),comp=c.createDynamicsCompressor();comp.threshold.value=-8;comp.knee.value=9;comp.ratio.value=3;comp.attack.value=.008;comp.release.value=.16;
     this.sharedNoise=this.noiseBuffer();
-    this.vehicleMaster=c.createGain();this.vehicleMaster.gain.value=.72;this.vehicleMaster.connect(comp);comp.connect(c.destination);
-    this.engineToggle=c.createGain();this.engineToggle.gain.value=this.muted?0:1;this.engineToggle.connect(this.vehicleMaster);
+    this.vehicleMaster=c.createGain();this.vehicleMaster.gain.value=this.muted?0:.72;this.vehicleMaster.connect(comp);comp.connect(c.destination);
+    this.engineToggle=c.createGain();this.engineToggle.gain.value=1;this.engineToggle.connect(this.vehicleMaster);
     this.roadBus=c.createGain();this.roadBus.gain.value=1;this.roadBus.connect(this.vehicleMaster);
     this.brakesBus=c.createGain();this.brakesBus.gain.value=1;this.brakesBus.connect(this.vehicleMaster);
     this.bodyBus=c.createGain();this.bodyBus.gain.value=1;this.bodyBus.connect(this.vehicleMaster);
