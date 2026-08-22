@@ -6,7 +6,7 @@ export type GamepadFamily = 'xbox' | 'playstation' | 'generic';
 export type GameAction = 'accelerate' | 'brake' | 'steer' | 'handbrake' | 'camera' | 'recover'
   | 'cruiseUp' | 'cruiseDown' | 'musicNext' | 'musicPrevious' | 'pause'
   | 'menuConfirm' | 'menuBack' | 'menuUp' | 'menuDown' | 'menuLeft' | 'menuRight'
-  | 'start' | 'autopilot' | 'mute' | 'cruiseToggle' | 'cruiseSet' | 'toggleDebug'
+  | 'start' | 'openGraphics' | 'autopilot' | 'mute' | 'cruiseToggle' | 'cruiseSet' | 'toggleDebug'
   | 'toggleVegetationDebug' | 'toggleFreeCamera' | 'toggleVehicleWireframe'
   | 'jumpFields' | 'jumpCoast' | 'jumpRiver' | 'jumpGas' | 'jumpRest' | 'jumpOverlook'
   | 'jumpFarm' | 'jumpDiner' | 'jumpUtility' | 'orbitCamera';

@@ -52,17 +52,23 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 .quality select { border: 0; outline: 0; color: #f8f5e8; background: transparent; font: 800 .62rem/1 inherit; letter-spacing: .08em; cursor: pointer; }
 .quality option { color: #e9eee8; background: #22363a; }
 .touch-controls { display: none; }
-.start-screen { position: absolute; z-index: 6; inset: 0; display: grid; place-items: center; background: linear-gradient(108deg, #16343f9a, #355c5275 55%, #a9d5d929); backdrop-filter: blur(5px); transition: opacity .6s, visibility .6s; padding: 24px; }
+.start-screen { position: absolute; z-index: 6; inset: 0; display: flex; align-items: center; padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(clamp(28px, 6vw, 96px), env(safe-area-inset-left)); overflow: hidden; transition: opacity .46s, visibility .46s; }
 .start-screen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
-.start-card { width: min(560px, 100%); padding: clamp(28px, 6vw, 58px); border: 1px solid #f8f5e83d; background: #18383ccf; box-shadow: 0 30px 90px #0a272b52; border-radius: 30px; }
+.start-gradient { position: absolute; inset: 0; background: linear-gradient(90deg, #071c22d6 0%, #0b2528a6 28%, #153b3b38 56%, transparent 82%); pointer-events: none; }
+.start-content { position: relative; width: min(450px, 42vw); padding: clamp(22px, 3vw, 34px); color: #f8f5e8; border: 1px solid #ffffff24; border-radius: 24px; background: linear-gradient(145deg, #102b2db5, #18383c75); box-shadow: 0 24px 70px #06191e4a; backdrop-filter: blur(8px); animation: start-enter .62s cubic-bezier(.2,.75,.2,1) both; }
 .eyebrow { color: #d7ef8a; font-size: .68rem; letter-spacing: .22em; font-weight: 800; }
-h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .86; letter-spacing: -.075em; font-weight: 480; }
-.start-card > p { margin: 0; color: #e5eee7d6; max-width: 430px; line-height: 1.55; font-size: 1.04rem; }
-.controls-copy { margin: 28px 0; padding: 18px 0; border-top: 1px solid #f8f5e826; border-bottom: 1px solid #f8f5e826; display: grid; gap: 5px; font-size: .82rem; }
+h1 { margin: 10px 0 13px; font-size: clamp(3.25rem, 6vw, 5.3rem); line-height: .88; letter-spacing: -.07em; font-weight: 480; }
+.start-content > p { margin: 0; max-width: 390px; color: #e5eee7df; line-height: 1.5; font-size: .98rem; }
+.start-world-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 17px 0; }.start-world-meta span { padding: 5px 8px; color: #c9d9d5a8; border: 1px solid #ffffff18; border-radius: 99px; font-size: .46rem; font-weight: 800; letter-spacing: .11em; }
+.controls-copy { margin: 13px 0 0; padding-top: 11px; border-top: 1px solid #f8f5e81a; display: grid; gap: 3px; font-size: .66rem; }
 .controls-copy span { opacity: .68; }
-.start-button { width: 100%; padding: 17px 20px; border-radius: 14px; background: #d7ef8a; color: #1b3536; font-weight: 850; letter-spacing: .08em; display: flex; justify-content: space-between; transition: transform .2s, background .2s; }
-.start-button:hover { transform: translateY(-2px); background: #e4f6aa; }
-.start-card > small { display: block; margin-top: 14px; opacity: .5; font-size: .7rem; }
+.start-button { width: 100%; min-height: 52px; padding: 13px 15px 13px 18px; border-radius: 14px; background: #d7ef8a; color: #1b3536; font-weight: 850; letter-spacing: .09em; display: flex; align-items: center; justify-content: space-between; transition: transform .18s, background .18s, box-shadow .18s; }
+.start-button kbd { min-width: 45px; padding: 7px 9px; border: 1px solid #1b353633; border-radius: 8px; background: #17323612; font: 850 .58rem/1 system-ui; }
+.start-button:hover, .start-button:focus-visible, .start-button.gamepad-focus { transform: translateY(-2px); background: #e4f6aa; box-shadow: 0 8px 28px #d7ef8a2e; outline: 2px solid #fff; outline-offset: 3px; }
+.start-secondary-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }.start-secondary-actions button { min-height: 40px; border: 1px solid #ffffff20; border-radius: 11px; background: #ffffff09; font-size: .57rem; font-weight: 820; letter-spacing: .1em; }.start-secondary-actions button:hover, .start-secondary-actions button:focus-visible, .start-secondary-actions button.gamepad-focus { background: #ffffff16; outline: 2px solid #d7ef8a; outline-offset: 2px; }
+.start-controls-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; margin-top: 9px; padding: 11px; border: 1px solid #ffffff15; border-radius: 11px; background: #071d2085; }.start-controls-panel[hidden] { display: none; }.start-controls-panel div { display: grid; grid-template-columns: 66px 1fr; align-items: center; gap: 5px; min-width: 0; color: #dce8e4c4; font-size: .56rem; }.start-controls-panel kbd { color: #d7ef8a; font: 800 .52rem/1 system-ui; }
+.start-footer { min-height: 30px; margin-top: 10px; display: flex; align-items: end; justify-content: space-between; gap: 12px; }.start-total { margin-left: auto; display: grid; text-align: right; }.start-total span { color: #ffffff68; font-size: .43rem; font-weight: 800; letter-spacing: .13em; }.start-total strong { font-size: .7rem; font-variant-numeric: tabular-nums; }.start-gamepad-status { display: grid; grid-template-columns: 7px 1fr; column-gap: 6px; align-items: center; }.start-gamepad-status[hidden] { display: none; }.start-gamepad-status i { width: 7px; height: 7px; border-radius: 50%; background: #d7ef8a; box-shadow: 0 0 9px #d7ef8a; }.start-gamepad-status span { font-size: .48rem; font-weight: 820; letter-spacing: .1em; }.start-gamepad-status small { grid-column: 2; color: #ffffff70; font-size: .5rem; }
+@keyframes start-enter { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: translateX(0); } }
 .orientation-hint { display: none; }
 .debug-panel { display: none; position: absolute; z-index: 4; top: 190px; left: max(28px, env(safe-area-inset-left)); margin: 0; padding: 14px 16px; border-radius: 12px; color: #dff7ea; background: #10272bd9; font: 600 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; pointer-events: none; white-space: pre; }
 .debug-panel.visible { display: block; }
@@ -102,7 +108,20 @@ h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .
   .mobile-action-stack .graphics-touch { order: 2; min-height: 38px; padding-block: 9px; }
 }
 @media (max-width: 620px) and (pointer: fine) { .cruise-panel { top: 76px; width: min(330px, calc(100vw - 32px)); }.top-actions { right: 16px; }.quality { display: none; } }
-@media (max-height: 520px) { .start-card { padding: 22px 30px; }.start-card > p { font-size: .86rem; }.controls-copy { margin: 14px 0; padding: 10px 0; } h1 { font-size: 3.3rem; } }
+@media (pointer: coarse) {
+  .start-screen { align-items: flex-end; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  .start-gradient { background: linear-gradient(0deg, #071c22e8 0%, #102f31a0 42%, transparent 76%); }
+  .start-content { width: min(100%, 560px); padding: 18px; border-radius: 20px; background: linear-gradient(145deg, #102b2dc7, #18383c8c); backdrop-filter: blur(6px); }
+  .start-content h1 { font-size: clamp(2.7rem, 14vw, 4rem); }.start-content > p { font-size: .84rem; }.start-world-meta { margin: 11px 0; }
+  .start-button { min-height: 50px; }.start-secondary-actions button { min-height: 44px; }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  .start-screen { align-items: center; padding-block: max(8px, env(safe-area-inset-top)); }
+  .start-gradient { background: linear-gradient(90deg, #071c22df 0%, #102f31a1 45%, transparent 80%); }
+  .start-content { width: min(390px, 48vw); padding: 14px 17px; }.start-content h1 { margin-block: 5px 8px; font-size: 2.7rem; }.start-content > p { font-size: .76rem; line-height: 1.35; }.start-world-meta { margin: 8px 0; }.start-world-meta span:nth-child(3) { display: none; }
+  .start-button { min-height: 44px; }.start-secondary-actions button { min-height: 36px; }.controls-copy { margin-top: 7px; padding-top: 6px; }.start-footer { margin-top: 6px; }.start-controls-panel { max-height: 92px; overflow-y: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .start-content { animation: none; }.start-screen { transition-duration: .01s; } }
 @media (max-height: 520px) and (pointer: fine) { .cruise-panel { top: 72px; transform: scale(.88); transform-origin: top left; } }
 @media (max-height: 520px) and (pointer: coarse) { .cruise-panel { top: max(120px, calc(env(safe-area-inset-top) + 98px)); } }
 /* Local GLB preparation state shown before the game UI is constructed. */

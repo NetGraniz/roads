@@ -29,6 +29,12 @@ export class UI {
   private readonly cruiseMode: HTMLElement;
   private readonly cruiseRange: HTMLInputElement;
   private readonly controlsCopy: HTMLElement;
+  private readonly startButton: HTMLButtonElement;
+  private readonly startInput: HTMLElement;
+  private readonly startControlsPanel: HTMLElement;
+  private readonly startControlsButton: HTMLButtonElement;
+  private readonly startGamepadStatus: HTMLElement;
+  private readonly startTotalDistance: HTMLElement;
   private readonly controlHints: HTMLElement;
   private inputDevice: InputDevice = IS_COARSE_POINTER ? 'touch' : 'keyboard';
   private gamepadFamily: GamepadFamily = 'generic';
@@ -78,16 +84,24 @@ export class UI {
         <div class="orientation-hint" id="orientation-hint">Поверните устройство горизонтально<br><small>так дорога раскрывается шире</small></div>
         <pre class="debug-panel" id="debug-panel"></pre>
         <div class="start-screen" id="start-screen">
-          <div class="start-card">
-            <div class="eyebrow">ПРОЦЕДУРНАЯ ПОЕЗДКА</div>
+          <div class="start-gradient" aria-hidden="true"></div>
+          <section class="start-content" aria-label="Quiet Mile">
+            <div class="eyebrow">ENDLESS PROCEDURAL DRIVE</div>
             <h1>Quiet Mile</h1>
-            <p>Дорога без финиша. Езжайте в своём ритме или доверьте путь автопилоту.</p>
-            <div class="controls-copy" id="controls-copy">${IS_COARSE_POINTER
-              ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа · круиз 5–375 км/ч на панели</span>'
-              : '<b>WASD / стрелки — управление</b><span>Газ временно ускоряет круиз · тормоз отключает его · P — автопилот</span>'}</div>
-            <button id="start" class="start-button">START DRIVE <span>→</span></button>
-            <small>Звук создаётся в браузере. Игра не отправляет данные.</small>
-          </div>
+            <p>Дорога без финиша.<br>Езжайте в своём ритме или доверьте путь автопилоту.</p>
+            <div class="start-world-meta"><span>ENDLESS WORLD</span><span>PROCEDURAL</span><span>DAY / NIGHT</span></div>
+            <button id="start" class="start-button"><span>START DRIVE</span><kbd id="start-input">ENTER</kbd></button>
+            <div class="start-secondary-actions">
+              <button id="start-graphics" type="button">GRAPHICS</button>
+              <button id="start-controls" type="button" aria-expanded="false">CONTROLS</button>
+            </div>
+            <div class="start-controls-panel" id="start-controls-panel" hidden></div>
+            <div class="controls-copy" id="controls-copy"></div>
+            <div class="start-footer">
+              <div class="start-gamepad-status" id="start-gamepad-status" hidden></div>
+              <div class="start-total"><span>TOTAL DRIVEN</span><strong id="start-total-distance">0.0 KM</strong></div>
+            </div>
+          </section>
         </div>
       </div>`;
     this.steering = this.required('steering'); this.throttle = this.required('throttle'); this.brake = this.required('brake');
@@ -104,8 +118,16 @@ export class UI {
     this.cruiseMode = this.required('cruise-mode');
     this.cruiseRange = this.required('cruise-range') as HTMLInputElement;
     this.controlsCopy = this.required('controls-copy');
+    this.startButton = this.required('start') as HTMLButtonElement;
+    this.startInput = this.required('start-input');
+    this.startControlsPanel = this.required('start-controls-panel');
+    this.startControlsButton = this.required('start-controls') as HTMLButtonElement;
+    this.startGamepadStatus = this.required('start-gamepad-status');
+    this.startTotalDistance = this.required('start-total-distance');
     this.controlHints = this.required('control-hints');
-    this.required('start').addEventListener('click', () => actions.dispatch('start'));
+    this.startButton.addEventListener('click', () => actions.dispatch('start'));
+    this.required('start-graphics').addEventListener('click', () => actions.dispatch('openGraphics'));
+    this.startControlsButton.addEventListener('click', () => this.toggleStartControls());
     this.autoTouchButton.addEventListener('click', () => actions.dispatch('autopilot'));
     this.required('reset-touch').addEventListener('click', () => actions.dispatch('recover'));
     this.required('reset').addEventListener('click', () => actions.dispatch('recover'));
@@ -119,7 +141,7 @@ export class UI {
     this.bindRepeatButton(this.required('cruise-minus'), () => actions.dispatch('cruiseDown'));
     this.bindRepeatButton(this.required('cruise-plus'), () => actions.dispatch('cruiseUp'));
     this.cruiseRange.addEventListener('input', () => actions.dispatch('cruiseSet', Number(this.cruiseRange.value)));
-    this.renderControlHints();
+    this.renderControlHints(); this.renderStartInput();
     this.onResize(); addEventListener('resize', this.onResize);
   }
 
@@ -128,6 +150,7 @@ export class UI {
     this.speed.textContent = Math.round(mpsToKmh(Math.abs(speedMps))).toString();
     this.tripDistance.textContent = `${(tripMeters / 1000).toFixed(1)} km`;
     this.totalDistance.textContent = `${(totalMeters / 1000).toFixed(1)} km`;
+    this.startTotalDistance.textContent = `${(totalMeters / 1000).toFixed(1)} KM`;
     this.gearValue.textContent = gear.toString();
     this.rpmFill.style.transform = `scaleX(${Math.max(0, Math.min(1, (rpm - 900) / 5600))})`;
     this.autoStatus.classList.toggle('active', auto);
@@ -165,7 +188,7 @@ export class UI {
       : device === 'touch'
         ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа · круиз 5–375 км/ч на панели</span>'
         : '<b>WASD / стрелки — управление</b><span>Газ временно ускоряет круиз · тормоз отключает его · P — автопилот</span>';
-    this.renderControlHints();
+    this.renderControlHints(); this.renderStartInput();
   }
   setControlHints(enabled: boolean): void {
     if (enabled === this.controlHintsEnabled) return;
@@ -174,21 +197,46 @@ export class UI {
   }
   isStartScreenOpen(): boolean { return !this.startScreen.classList.contains('hidden'); }
   hideStartScreen(): void { this.startScreen.classList.add('hidden'); }
+  closeStartControls(): boolean {
+    if (this.startControlsPanel.hidden) return false;
+    this.startControlsPanel.hidden = true; this.startControlsButton.setAttribute('aria-expanded', 'false'); return true;
+  }
   getStartMenuRoot(): HTMLElement { return this.startScreen; }
   setDebug(enabled: boolean): void { this.debugPanel.classList.toggle('visible', enabled); }
   updateDebug(text: string): void { this.debugPanel.textContent = text; }
   private renderControlHints(): void {
     const visible = this.controlHintsEnabled && this.inputDevice !== 'touch';
     this.controlHints.hidden = !visible; if (!visible) return;
-    const keys = this.inputDevice === 'gamepad'
-      ? this.gamepadFamily === 'playstation'
-        ? [['R2','Accelerate'],['L2','Brake'],['LS','Steer'],['L3',`Cruise${this.cruiseActive ? ' ON' : ''}`],['R3',`Autopilot${this.autopilotActive ? ' ON' : ''}`],['Triangle','Camera'],['Circle','Recover'],['D↑ D↓','Cruise speed'],['D← D→','Music'],['Options','Menu']]
-        : this.gamepadFamily === 'xbox'
-          ? [['RT','Accelerate'],['LT','Brake'],['LS','Steer'],['L3',`Cruise${this.cruiseActive ? ' ON' : ''}`],['R3',`Autopilot${this.autopilotActive ? ' ON' : ''}`],['Y','Camera'],['B','Recover'],['D↑ D↓','Cruise speed'],['D← D→','Music'],['START','Menu']]
-          : [['B7','Accelerate'],['B6','Brake'],['LS','Steer'],['B10',`Cruise${this.cruiseActive ? ' ON' : ''}`],['B11',`Autopilot${this.autopilotActive ? ' ON' : ''}`],['B3','Camera'],['B1','Recover'],['D↑ D↓','Cruise speed'],['D← D→','Music'],['B9','Menu']]
-      : [['W / ↑','Accelerate'],['S / ↓','Brake'],['A D / ← →','Steer'],['V','Cruise'],['P','Autopilot'],['C','Camera'],['R','Recover'],['+ / −','Cruise speed'],['[ / ]','Music'],['ESC','Menu']];
+    const keys = this.mappings();
+    keys[3][1] += this.cruiseActive ? ' ON' : '';
+    keys[4][1] += this.autopilotActive ? ' ON' : '';
+    keys.push(...(this.inputDevice === 'gamepad'
+      ? [['D↑ D↓','Cruise speed'],['D← D→','Music'],[this.gamepadFamily === 'playstation' ? 'Options' : this.gamepadFamily === 'xbox' ? 'START' : 'B9','Menu']]
+      : [['+ / −','Cruise speed'],['[ / ]','Music'],['ESC','Menu']]));
     this.controlHints.innerHTML = `<strong>${this.inputDevice === 'gamepad' ? 'GAMEPAD' : 'KEYBOARD'}</strong>${keys
       .map(([key, label]) => `<div><kbd>${key}</kbd><span>${label}</span></div>`).join('')}`;
+  }
+  private mappings(): string[][] {
+    if (this.inputDevice === 'touch') return [['TOUCH','Steer'],['GAS','Accelerate'],['BRAKE','Brake'],['CRUISE','Set speed'],['AUTO','Autopilot'],['CAMERA','Change view']];
+    if (this.inputDevice !== 'gamepad') return [['W / ↑','Accelerate'],['S / ↓','Brake'],['A D / ← →','Steer'],['V','Cruise'],['P','Autopilot'],['C','Camera'],['R','Recover']];
+    if (this.gamepadFamily === 'playstation') return [['R2','Accelerate'],['L2','Brake'],['LS','Steer'],['L3','Cruise'],['R3','Autopilot'],['Triangle','Camera'],['Circle','Recover']];
+    if (this.gamepadFamily === 'xbox') return [['RT','Accelerate'],['LT','Brake'],['LS','Steer'],['L3','Cruise'],['R3','Autopilot'],['Y','Camera'],['B','Recover']];
+    return [['B7','Accelerate'],['B6','Brake'],['LS','Steer'],['B10','Cruise'],['B11','Autopilot'],['B3','Camera'],['B1','Recover']];
+  }
+  private renderStartInput(): void {
+    this.startInput.textContent = this.inputDevice === 'touch' ? 'TAP' : this.inputDevice !== 'gamepad' ? 'ENTER'
+      : this.gamepadFamily === 'playstation' ? '×' : this.gamepadFamily === 'xbox' ? 'A' : 'B0';
+    const family = this.gamepadFamily === 'playstation' ? 'PLAYSTATION CONTROLLER' : this.gamepadFamily === 'xbox' ? 'XBOX CONTROLLER' : 'GAMEPAD';
+    this.startGamepadStatus.hidden = this.inputDevice !== 'gamepad';
+    this.startGamepadStatus.innerHTML = `<i></i><span>GAMEPAD CONNECTED</span><small>${family}</small>`;
+    this.controlsCopy.innerHTML = this.inputDevice === 'touch' ? '<b>TOUCH CONTROLS ENABLED</b><span>Руль слева · газ и тормоз справа</span>'
+      : this.inputDevice === 'gamepad' ? `<b>${family}</b><span>A / Cross — начать поездку</span>`
+      : '<b>KEYBOARD</b><span>Enter — начать · WASD / стрелки — управление</span>';
+    this.startControlsPanel.innerHTML = this.mappings().map(([key,label]) => `<div><kbd>${key}</kbd><span>${label}</span></div>`).join('');
+  }
+  private toggleStartControls(): void {
+    this.startControlsPanel.hidden = !this.startControlsPanel.hidden;
+    this.startControlsButton.setAttribute('aria-expanded', String(!this.startControlsPanel.hidden));
   }
   private bindRepeatButton(element: HTMLElement, action: () => void): void {
     let delayTimer = 0;

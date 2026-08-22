@@ -223,6 +223,7 @@ export class Game {
       || action === 'menuLeft' || action === 'menuRight') { this.menuNavigation.handle(action); return; }
     if (action === 'menuBack') {
       if (this.graphicsMenu.isOpen()) { this.graphicsMenu.close(); this.blurFocusedUi(); this.accumulator = 0; }
+      else this.ui.closeStartControls();
       return;
     }
     if (action === 'pause') {
@@ -232,6 +233,9 @@ export class Game {
       this.accumulator = 0; return;
     }
     if (action === 'start') { this.startFromMenu(); return; }
+    if (action === 'openGraphics') {
+      this.graphicsMenu.open(); requestAnimationFrame(() => this.menuNavigation.focusFirst()); this.accumulator = 0; return;
+    }
     if (action === 'autopilot') this.toggleAuto();
     else if (action === 'recover') this.reset();
     else if (action === 'mute') this.toggleMute();
