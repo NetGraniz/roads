@@ -12,9 +12,10 @@ import { MusicPlayer, type BassAnalysis } from '../audio/MusicPlayer';
 import { CONFIG, GRAPHICS_PROFILES } from '../config/gameConfig';
 import { loadGraphicsSettings, type GraphicsSettings } from '../config/GraphicsSettings';
 import { mpsToKmh } from '../config/speedUnits';
-import { InputManager, runGamepadInputProbe } from '../input/InputManager';
+import { InputManager, runGamepadInputProbe, type GameAction } from '../input/InputManager';
 import { UI } from '../ui/UI';
 import { GraphicsMenu } from '../ui/GraphicsMenu';
+import { MenuNavigator } from '../ui/MenuNavigator';
 import { AutopilotController } from '../vehicle/AutopilotController';
 import { CruiseController, runCruiseControllerProbe } from '../vehicle/CruiseController';
 import { Vehicle } from '../vehicle/Vehicle';
@@ -47,6 +48,7 @@ export class Game {
   private readonly ui: UI;
   private readonly music: MusicPlayer;
   private readonly graphicsMenu: GraphicsMenu;
+  private readonly menuNavigation: MenuNavigator;
   private readonly input: InputManager;
   private readonly composer = new EffectComposer(this.renderer);
   private readonly renderPass = new RenderPass(this.scene, this.camera);
@@ -87,29 +89,18 @@ export class Game {
       else this.vehicle.reset(debugDistance);
     }
     this.odometer.sync(this.vehicle.position);
-    this.ui = new UI(root, {
-      start: () => this.start(), toggleAuto: () => this.toggleAuto(), reset: () => this.reset(),
-      toggleMute: () => this.toggleMute(), toggleCamera: () => this.cameraController.toggle(this.vehicle),
-      toggleGraphics: () => this.graphicsMenu.toggle(), toggleCruise: () => this.toggleCruise(),
-      adjustCruise: (deltaKph) => this.cruise.adjustTargetKph(deltaKph),
-      setCruiseTarget: (targetKph) => this.cruise.setTargetKph(targetKph)
-    });
+    this.ui = new UI(root, { dispatch: (action, value) => this.handleGameAction(action, value) });
     this.music = new MusicPlayer(root);
     this.input = new InputManager({
-      toggleAutopilot: () => this.toggleAuto(), reset: () => this.reset(), toggleMute: () => this.toggleMute(),
-      toggleCamera: () => this.cameraController.toggle(this.vehicle), toggleDebug: () => this.toggleDebug(),
-      toggleVegetationDebug: () => this.toggleVegetationDebug(),
-      toggleFreeCamera: () => this.cameraController.toggleFreeCamera(this.vehicle),
-      toggleVehicleWireframe: () => this.toggleVehicleWireframe(),
-      toggleCruise: () => this.toggleCruise(), adjustCruise: (deltaKph) => this.cruise.adjustTargetKph(deltaKph),
-      jumpToRegion: (type) => this.jumpToRegion(type), previousTrack: () => this.music.previousTrack(),
-      nextTrack: () => this.music.nextTrack(), toggleSettings: () => this.graphicsMenu.toggle(),
-      orbitCamera: (x, y, dt) => this.cameraController.applyGamepadOrbit(x, y, dt)
+      dispatch: (action, value, valueY, dt) => this.handleGameAction(action, value, valueY, dt),
+      isMenuOpen: () => this.isMenuOpen()
     });
     this.graphicsMenu = new GraphicsMenu(root, (settings, heavy) => this.applyGraphics(settings, heavy),
       (gamepadSettings) => this.input.setGamepadSettings(gamepadSettings));
     this.input.setGamepadSettings(this.graphicsMenu.gamepadSettings);
     this.settings = this.graphicsMenu.settings;
+    this.menuNavigation = new MenuNavigator(() => this.graphicsMenu.isOpen()
+      ? this.graphicsMenu.element : this.ui.isStartScreenOpen() ? this.ui.getStartMenuRoot() : null);
     this.input.bindTouch(this.ui.steering, this.ui.throttle, this.ui.brake);
     this.setupScene();
     if (import.meta.env.DEV && query.has('vehicleSilhouette')) this.vehicle.setVehicleSilhouette(true);
@@ -209,6 +200,52 @@ export class Game {
     this.onResize();
   }
 
+  private isMenuOpen(): boolean { return this.ui.isStartScreenOpen() || this.graphicsMenu.isOpen(); }
+
+  private handleGameAction(action: GameAction, value = 0, valueY = 0, dt = 0): void {
+    if (action === 'menuConfirm' || action === 'menuUp' || action === 'menuDown'
+      || action === 'menuLeft' || action === 'menuRight') { this.menuNavigation.handle(action); return; }
+    if (action === 'menuBack') {
+      if (this.graphicsMenu.isOpen()) { this.graphicsMenu.close(); this.blurFocusedUi(); this.accumulator = 0; }
+      return;
+    }
+    if (action === 'pause') {
+      if (this.ui.isStartScreenOpen()) { this.startFromMenu(); return; }
+      if (this.graphicsMenu.isOpen()) { this.graphicsMenu.close(); this.blurFocusedUi(); }
+      else { this.graphicsMenu.open(); requestAnimationFrame(() => this.menuNavigation.focusFirst()); }
+      this.accumulator = 0; return;
+    }
+    if (action === 'start') { this.startFromMenu(); return; }
+    if (action === 'autopilot') this.toggleAuto();
+    else if (action === 'recover') this.reset();
+    else if (action === 'mute') this.toggleMute();
+    else if (action === 'camera') this.cameraController.toggle(this.vehicle);
+    else if (action === 'cruiseToggle') this.toggleCruise();
+    else if (action === 'cruiseUp') this.cruise.adjustTargetKph(CONFIG.cruise.stepKph);
+    else if (action === 'cruiseDown') this.cruise.adjustTargetKph(-CONFIG.cruise.stepKph);
+    else if (action === 'cruiseSet') this.cruise.setTargetKph(value);
+    else if (action === 'musicPrevious') this.music.previousTrack();
+    else if (action === 'musicNext') this.music.nextTrack();
+    else if (action === 'orbitCamera') this.cameraController.applyGamepadOrbit(value, valueY, dt);
+    else if (action === 'toggleDebug') this.toggleDebug();
+    else if (action === 'toggleVegetationDebug') this.toggleVegetationDebug();
+    else if (action === 'toggleFreeCamera') this.cameraController.toggleFreeCamera(this.vehicle);
+    else if (action === 'toggleVehicleWireframe') this.toggleVehicleWireframe();
+    else if (action === 'jumpFields') this.jumpToRegion('fields');
+    else if (action === 'jumpCoast') this.jumpToRegion('coast');
+    else if (action === 'jumpRiver') this.jumpToRegion('river_bridge');
+  }
+
+  private startFromMenu(): void {
+    this.ui.hideStartScreen(); this.blurFocusedUi(); this.accumulator = 0;
+    if (!this.started) void this.start();
+  }
+
+  private blurFocusedUi(): void {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    document.querySelectorAll('.gamepad-focus').forEach((element) => element.classList.remove('gamepad-focus'));
+  }
+
   private async start(): Promise<void> {
     this.started = true;
     this.autopilot.enabled = !this.debugInspection;
@@ -282,17 +319,18 @@ export class Game {
     this.smoothedFps += ((rawDelta > 0 ? 1 / rawDelta : 60) - this.smoothedFps) * 0.08;
     this.input.pollGamepad(frameDelta);
     const gamepad = this.input.getGamepadDebugState();
-    this.ui.setInputDevice(gamepad.lastInputDevice);
+    this.ui.setInputDevice(gamepad.lastInputDevice, gamepad.family);
+    this.ui.setControlHints(this.graphicsMenu.gamepadSettings.controlHints);
     this.graphicsMenu.updateGamepadStatus(gamepad);
 
-    if (this.started) {
+    if (this.started && !this.graphicsMenu.isOpen()) {
       this.accumulator += frameDelta;
       while (this.accumulator >= CONFIG.physics.fixedDt) {
         this.physicsStep(CONFIG.physics.fixedDt);
         this.accumulator -= CONFIG.physics.fixedDt;
       }
     }
-    this.vehicle.updateRender(this.started ? this.accumulator / CONFIG.physics.fixedDt : 1);
+    this.vehicle.updateRender(this.started && !this.graphicsMenu.isOpen() ? this.accumulator / CONFIG.physics.fixedDt : 1);
     const worldStart = performance.now();
     this.world.update(this.vehicle.roadDistance);
     const worldElapsed = performance.now() - worldStart;
@@ -392,6 +430,8 @@ export class Game {
     this.renderer.domElement.dataset.gamepadBrake = gamepad.brake.toFixed(3);
     this.renderer.domElement.dataset.gamepadSteering = gamepad.steering.toFixed(3);
     this.renderer.domElement.dataset.lastInputDevice = gamepad.lastInputDevice;
+    this.renderer.domElement.dataset.gameAction = gamepad.lastAction;
+    this.renderer.domElement.dataset.focusedUiElement = this.menuNavigation.getFocusedLabel();
     this.renderer.domElement.dataset.audioContextState = this.lastBass.audioContextState;
     this.renderer.domElement.dataset.speedEffect = cameraState.speedEffect.toFixed(4);
     this.renderer.domElement.dataset.speedEffectsMaster = cameraState.speedMaster.toFixed(4);
@@ -531,7 +571,7 @@ export class Game {
       `ORBIT yaw ${(cameraState.orbitYaw * 180 / Math.PI).toFixed(1)}° pitch ${(cameraState.orbitPitch * 180 / Math.PI).toFixed(1)}° d ${cameraState.orbitDistance.toFixed(1)}${cameraState.isUserOrbiting ? ' DRAG' : ''}`,
       `GAMEPAD ${gamepad.connected ? 'CONNECTED' : 'NOT CONNECTED'}  ${gamepad.id || '—'}  MAP ${gamepad.standardMapping ? 'STANDARD' : '—'}`,
       `PAD LX ${gamepad.leftStickX.toFixed(3)}  RX/RY ${gamepad.rightStickX.toFixed(3)}/${gamepad.rightStickY.toFixed(3)}  THR ${gamepad.throttle.toFixed(3)}  BRK ${gamepad.brake.toFixed(3)}  STEER ${gamepad.steering.toFixed(3)}`,
-      `LAST INPUT ${gamepad.lastInputDevice.toUpperCase()}  HAPTICS ${gamepad.hapticsSupported ? 'YES' : 'NO'}`,
+      `LAST INPUT ${gamepad.lastInputDevice.toUpperCase()}  ACTION ${gamepad.lastAction.toUpperCase()}  FOCUS ${this.menuNavigation.getFocusedLabel()}  HAPTICS ${gamepad.hapticsSupported ? 'YES' : 'NO'}`,
       `SUN ${shadowState.sun.x.toFixed(1)}, ${shadowState.sun.y.toFixed(1)}, ${shadowState.sun.z.toFixed(1)}  TARGET ${shadowState.target.x.toFixed(1)}, ${shadowState.target.y.toFixed(1)}, ${shadowState.target.z.toFixed(1)}`,
       `SHADOW ${shadowState.bounds}  INSPECT ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)  WIREFRAME F6`,
       `DEV REGION JUMPS F8 FIELDS / F9 COAST / F10 RIVER_BRIDGE`,

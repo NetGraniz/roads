@@ -1,18 +1,10 @@
 import { CONFIG, IS_COARSE_POINTER } from '../config/gameConfig';
 import { mpsToKmh } from '../config/speedUnits';
 import type { CruiseState } from '../vehicle/CruiseController';
-import type { InputDevice } from '../input/InputManager';
+import type { GameAction, GamepadFamily, InputDevice } from '../input/InputManager';
 
 export interface UIActions {
-  start: () => void | Promise<void>;
-  toggleAuto: () => void;
-  reset: () => void;
-  toggleMute: () => void;
-  toggleCamera: () => void;
-  toggleGraphics: () => void;
-  toggleCruise: () => void;
-  adjustCruise: (deltaKph: number) => void;
-  setCruiseTarget: (targetKph: number) => void;
+  dispatch: (action: GameAction, value?: number) => void;
 }
 
 export class UI {
@@ -35,7 +27,10 @@ export class UI {
   private readonly cruiseMode: HTMLElement;
   private readonly cruiseRange: HTMLInputElement;
   private readonly controlsCopy: HTMLElement;
+  private readonly controlHints: HTMLElement;
   private inputDevice: InputDevice = IS_COARSE_POINTER ? 'touch' : 'keyboard';
+  private gamepadFamily: GamepadFamily = 'generic';
+  private controlHintsEnabled = true;
 
   constructor(private readonly root: HTMLElement, actions: UIActions) {
     root.innerHTML = `
@@ -61,6 +56,7 @@ export class UI {
             <button id="graphics" aria-label="Настройки графики">ГРАФИКА</button>
             <button id="reset" aria-label="Вернуть автомобиль на дорогу">RESET</button>
           </div>
+          <aside class="control-hints" id="control-hints" aria-label="Управление"></aside>
           <div class="touch-controls">
             <div id="steering" class="steering" aria-label="Рулевое управление"><span>‹</span><b>РУЛЬ</b><span>›</span></div>
             <div class="pedals"><button id="brake" class="pedal brake">ТОРМОЗ</button><button id="throttle" class="pedal gas">ГАЗ</button></div>
@@ -95,17 +91,19 @@ export class UI {
     this.cruiseMode = this.required('cruise-mode');
     this.cruiseRange = this.required('cruise-range') as HTMLInputElement;
     this.controlsCopy = this.required('controls-copy');
-    this.required('start').addEventListener('click', async () => { await actions.start(); this.startScreen.classList.add('hidden'); });
-    this.required('auto-touch').addEventListener('click', actions.toggleAuto);
-    this.required('reset-touch').addEventListener('click', actions.reset);
-    this.required('reset').addEventListener('click', actions.reset);
-    this.soundButton.addEventListener('click', actions.toggleMute);
-    this.required('camera').addEventListener('click', actions.toggleCamera);
-    this.required('graphics').addEventListener('click', actions.toggleGraphics);
-    this.cruiseToggle.addEventListener('click', actions.toggleCruise);
-    this.bindRepeatButton(this.required('cruise-minus'), () => actions.adjustCruise(-CONFIG.cruise.stepKph));
-    this.bindRepeatButton(this.required('cruise-plus'), () => actions.adjustCruise(CONFIG.cruise.stepKph));
-    this.cruiseRange.addEventListener('input', () => actions.setCruiseTarget(Number(this.cruiseRange.value)));
+    this.controlHints = this.required('control-hints');
+    this.required('start').addEventListener('click', () => actions.dispatch('start'));
+    this.required('auto-touch').addEventListener('click', () => actions.dispatch('autopilot'));
+    this.required('reset-touch').addEventListener('click', () => actions.dispatch('recover'));
+    this.required('reset').addEventListener('click', () => actions.dispatch('recover'));
+    this.soundButton.addEventListener('click', () => actions.dispatch('mute'));
+    this.required('camera').addEventListener('click', () => actions.dispatch('camera'));
+    this.required('graphics').addEventListener('click', () => actions.dispatch('pause'));
+    this.cruiseToggle.addEventListener('click', () => actions.dispatch('cruiseToggle'));
+    this.bindRepeatButton(this.required('cruise-minus'), () => actions.dispatch('cruiseDown'));
+    this.bindRepeatButton(this.required('cruise-plus'), () => actions.dispatch('cruiseUp'));
+    this.cruiseRange.addEventListener('input', () => actions.dispatch('cruiseSet', Number(this.cruiseRange.value)));
+    this.renderControlHints();
     this.onResize(); addEventListener('resize', this.onResize);
   }
 
@@ -131,17 +129,39 @@ export class UI {
     this.cruisePanel.style.setProperty('--cruise-progress', `${progress}%`);
   }
   setMuted(muted: boolean): void { this.soundButton.textContent = muted ? 'ЗВУК OFF' : 'ЗВУК ON'; }
-  setInputDevice(device: InputDevice): void {
-    if (device === this.inputDevice) return;
-    this.inputDevice = device; this.root.dataset.inputDevice = device;
+  setInputDevice(device: InputDevice, family: GamepadFamily = this.gamepadFamily): void {
+    if (device === this.inputDevice && family === this.gamepadFamily) return;
+    this.inputDevice = device; this.gamepadFamily = family; this.root.dataset.inputDevice = device;
     this.controlsCopy.innerHTML = device === 'gamepad'
       ? '<b>Левый стик — руль · RT газ · LT тормоз</b><span>Правый стик — камера · Y камера · B возврат · D-pad круиз и музыка</span>'
       : device === 'touch'
         ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа · круиз 5–375 км/ч на панели</span>'
         : '<b>WASD / стрелки — управление</b><span>Газ временно ускоряет круиз · тормоз отключает его · P — автопилот</span>';
+    this.renderControlHints();
   }
+  setControlHints(enabled: boolean): void {
+    if (enabled === this.controlHintsEnabled) return;
+    this.controlHintsEnabled = enabled;
+    this.renderControlHints();
+  }
+  isStartScreenOpen(): boolean { return !this.startScreen.classList.contains('hidden'); }
+  hideStartScreen(): void { this.startScreen.classList.add('hidden'); }
+  getStartMenuRoot(): HTMLElement { return this.startScreen; }
   setDebug(enabled: boolean): void { this.debugPanel.classList.toggle('visible', enabled); }
   updateDebug(text: string): void { this.debugPanel.textContent = text; }
+  private renderControlHints(): void {
+    const visible = this.controlHintsEnabled && this.inputDevice !== 'touch';
+    this.controlHints.hidden = !visible; if (!visible) return;
+    const keys = this.inputDevice === 'gamepad'
+      ? this.gamepadFamily === 'playstation'
+        ? [['R2','Accelerate'],['L2','Brake'],['LS','Steer'],['Triangle','Camera'],['Circle','Recover'],['D↑ D↓','Cruise'],['D← D→','Music'],['Options','Menu']]
+        : this.gamepadFamily === 'xbox'
+          ? [['RT','Accelerate'],['LT','Brake'],['LS','Steer'],['Y','Camera'],['B','Recover'],['D↑ D↓','Cruise'],['D← D→','Music'],['START','Menu']]
+          : [['B7','Accelerate'],['B6','Brake'],['LS','Steer'],['B3','Camera'],['B1','Recover'],['D↑ D↓','Cruise'],['D← D→','Music'],['B9','Menu']]
+      : [['W / ↑','Accelerate'],['S / ↓','Brake'],['A D / ← →','Steer'],['C','Camera'],['R','Recover'],['+ / −','Cruise'],['[ / ]','Music'],['ESC','Menu']];
+    this.controlHints.innerHTML = `<strong>${this.inputDevice === 'gamepad' ? 'GAMEPAD' : 'KEYBOARD'}</strong>${keys
+      .map(([key, label]) => `<div><kbd>${key}</kbd><span>${label}</span></div>`).join('')}`;
+  }
   private bindRepeatButton(element: HTMLElement, action: () => void): void {
     let delayTimer = 0;
     let repeatTimer = 0;

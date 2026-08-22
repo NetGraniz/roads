@@ -3,13 +3,15 @@ export interface GamepadSettings {
   steeringDeadzone: number;
   cameraDeadzone: number;
   vibration: boolean;
+  controlHints: boolean;
 }
 
 export const DEFAULT_GAMEPAD_SETTINGS: Readonly<GamepadSettings> = {
   enabled: true,
   steeringDeadzone: .12,
   cameraDeadzone: .15,
-  vibration: true
+  vibration: true,
+  controlHints: true
 };
 
 const STORAGE_KEY = 'quiet-mile.gamepad.v1';

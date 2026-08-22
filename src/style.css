@@ -138,4 +138,11 @@ h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .
 .gamepad-status strong { color: #d7ef8a; font-size: .62rem; letter-spacing: .12em; }
 .gamepad-status span { overflow: hidden; color: #aab9b6; font-size: .62rem; text-overflow: ellipsis; white-space: nowrap; }
 .gamepad-status span.connected { color: #edf4ee; }
+.control-hints { position: absolute; z-index: 4; top: 48%; right: max(24px, env(safe-area-inset-right)); width: 174px; padding: 11px 12px; color: #edf4eec7; border: 1px solid #ffffff22; border-radius: 14px; background: #10262959; box-shadow: 0 10px 28px #071a2024; backdrop-filter: blur(8px); transform: translateY(-50%); pointer-events: none; transition: opacity .18s; }
+.control-hints[hidden] { display: none; }.control-hints > strong { display: block; margin-bottom: 7px; color: #d7ef8abf; font-size: .52rem; letter-spacing: .15em; }
+.control-hints > div { display: grid; grid-template-columns: 58px 1fr; align-items: center; gap: 7px; min-height: 23px; font-size: .58rem; }
+.control-hints kbd { min-width: 27px; padding: 3px 5px; color: #f8f5e8d9; border: 1px solid #ffffff2b; border-radius: 6px; background: #ffffff0d; box-shadow: inset 0 -1px #0000002e; text-align: center; font: 750 .52rem/1 system-ui, sans-serif; }
+.graphics-open .control-hints { opacity: 0; }
+.gamepad-focus, .graphics-menu .gamepad-focus + i { outline: 2px solid #d7ef8a !important; outline-offset: 3px; }
+@media (max-height: 620px) { .control-hints { top: 52%; transform: translateY(-50%) scale(.88); transform-origin: right center; } }
 @media (max-height: 520px) and (pointer: coarse) { .music-player { right: 50%; bottom: max(125px, calc(env(safe-area-inset-bottom) + 105px)); width: min(300px, 42vw); transform: translateX(50%); } }

@@ -75,7 +75,7 @@ export class GraphicsMenu {
   constructor(private readonly root: HTMLElement, private readonly onChange: (settings: GraphicsSettings, heavy: boolean) => void,
     private readonly onGamepadChange: (settings: GamepadSettings) => void = () => undefined) {
     this.element.className = 'graphics-menu'; this.element.hidden = true;
-    this.element.innerHTML = '<header><div><small>RENDER CONTROL</small><strong>GRAPHICS</strong></div><button type="button" data-close>×</button></header><div class="graphics-scroll"></div>';
+    this.element.innerHTML = '<header><div><small>CONTROL CENTER</small><strong>SETTINGS</strong></div><button type="button" data-close aria-label="Close settings">×</button></header><div class="graphics-scroll"></div>';
     root.appendChild(this.element);
     const scroll = this.required<HTMLElement>('.graphics-scroll');
     for (const [title, ranges] of sections) {
@@ -93,23 +93,15 @@ export class GraphicsMenu {
     this.addGamepadSection(scroll);
     const reset = document.createElement('button'); reset.className = 'graphics-reset'; reset.type = 'button'; reset.textContent = 'RESET GRAPHICS TO DEFAULT';
     reset.addEventListener('click', () => { this.settings = resetGraphicsSettings(); this.refresh(); this.onChange(this.settings, true); }); scroll.appendChild(reset);
-    this.required<HTMLButtonElement>('[data-close]').addEventListener('click', () => this.setOpen(false));
+    this.required<HTMLButtonElement>('[data-close]').addEventListener('click', () => this.close());
     this.element.addEventListener('pointerdown', (event) => event.stopPropagation());
     this.element.addEventListener('wheel', (event) => event.stopPropagation());
-    this.element.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') this.setOpen(false);
-      event.stopPropagation();
-    });
-    this.element.addEventListener('keyup', (event) => event.stopPropagation());
-    addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !this.element.hidden) {
-        event.preventDefault();
-        this.setOpen(false);
-      }
-    }, { capture: true });
   }
 
   toggle(force?: boolean): void { this.setOpen(force ?? this.element.hidden); }
+  open(): void { this.setOpen(true); }
+  close(): void { this.setOpen(false); }
+  isOpen(): boolean { return !this.element.hidden; }
 
   updateGamepadStatus(state: GamepadDebugState): void {
     const text = state.connected
@@ -160,7 +152,7 @@ export class GraphicsMenu {
     const section = document.createElement('section'); section.dataset.section = 'CONTROLS';
     section.innerHTML = '<h3>CONTROLS</h3><div class="gamepad-status"><strong>GAMEPAD</strong><span>Not Connected</span></div>';
     this.gamepadStatus = section.querySelector('.gamepad-status span');
-    const addToggle = (key: 'enabled' | 'vibration', labelText: string): void => {
+    const addToggle = (key: 'enabled' | 'vibration' | 'controlHints', labelText: string): void => {
       const label = document.createElement('label'); label.className = 'graphics-toggle';
       label.innerHTML = `<span>${labelText}</span><input type="checkbox"><i></i>`;
       const input = label.querySelector('input') as HTMLInputElement; input.checked = this.gamepadSettings[key]; input.dataset.gamepadKey = key;
@@ -178,6 +170,7 @@ export class GraphicsMenu {
     };
     addToggle('enabled', 'Gamepad Enabled'); addRange('steeringDeadzone', 'Steering Deadzone');
     addRange('cameraDeadzone', 'Camera Deadzone'); addToggle('vibration', 'Vibration');
+    addToggle('controlHints', 'Control Hints');
     const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'graphics-reset'; reset.textContent = 'RESET GAMEPAD TO DEFAULT';
     reset.addEventListener('click', () => { this.gamepadSettings = resetGamepadSettings(); this.refreshGamepad(); this.onGamepadChange(this.gamepadSettings); });
     section.appendChild(reset); parent.appendChild(section);
