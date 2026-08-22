@@ -143,6 +143,19 @@ export class CameraController {
 
   setEffects(settings: GraphicsSettings): void { this.settings = settings; }
 
+  applyGamepadOrbit(x: number, y: number, dt: number): void {
+    if (x === 0 && y === 0) {
+      if (this.orbitPointer === null) this.isUserOrbiting = false;
+      return;
+    }
+    if (this.mode === 2) return;
+    this.targetOrbitYaw = this.wrapAngle(this.targetOrbitYaw - x * 2.25 * dt);
+    this.targetOrbitPitch = MathUtils.clamp(this.targetOrbitPitch - y * 1.7 * dt,
+      CONFIG.camera.orbitMinPitch, CONFIG.camera.orbitMaxPitch);
+    this.lastUserCameraInputTime = performance.now() * .001;
+    this.isUserOrbiting = true;
+  }
+
   update(dt: number, vehicle: Vehicle, bass?: BassAnalysis): void {
     this.elapsed += dt;
     // Remove last frame's presentation-only kick before calculating the

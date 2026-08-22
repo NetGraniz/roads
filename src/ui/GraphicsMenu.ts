@@ -2,6 +2,8 @@ import {
   loadGraphicsSettings, resetGraphicsSettings, saveGraphicsSettings,
   type GraphicsSettings
 } from '../config/GraphicsSettings';
+import { loadGamepadSettings, resetGamepadSettings, saveGamepadSettings, type GamepadSettings } from '../input/GamepadSettings';
+import type { GamepadDebugState } from '../input/InputManager';
 
 type Key = keyof GraphicsSettings;
 interface RangeSpec { key: Key; label: string; min: number; max: number; step: number; suffix?: string; heavy?: boolean }
@@ -65,9 +67,13 @@ const toggles: readonly [Key, string, string][] = [
 export class GraphicsMenu {
   readonly element = document.createElement('aside');
   settings = loadGraphicsSettings();
+  gamepadSettings = loadGamepadSettings();
   private heavyTimer = 0;
+  private gamepadStatus: HTMLElement | null = null;
+  private lastGamepadStatus = '';
 
-  constructor(private readonly root: HTMLElement, private readonly onChange: (settings: GraphicsSettings, heavy: boolean) => void) {
+  constructor(private readonly root: HTMLElement, private readonly onChange: (settings: GraphicsSettings, heavy: boolean) => void,
+    private readonly onGamepadChange: (settings: GamepadSettings) => void = () => undefined) {
     this.element.className = 'graphics-menu'; this.element.hidden = true;
     this.element.innerHTML = '<header><div><small>RENDER CONTROL</small><strong>GRAPHICS</strong></div><button type="button" data-close>×</button></header><div class="graphics-scroll"></div>';
     root.appendChild(this.element);
@@ -84,6 +90,7 @@ export class GraphicsMenu {
       }
       ranges.filter((spec) => spec.key !== 'renderScale').forEach((spec) => this.addRange(section, spec));
     }
+    this.addGamepadSection(scroll);
     const reset = document.createElement('button'); reset.className = 'graphics-reset'; reset.type = 'button'; reset.textContent = 'RESET GRAPHICS TO DEFAULT';
     reset.addEventListener('click', () => { this.settings = resetGraphicsSettings(); this.refresh(); this.onChange(this.settings, true); }); scroll.appendChild(reset);
     this.required<HTMLButtonElement>('[data-close]').addEventListener('click', () => this.setOpen(false));
@@ -103,6 +110,15 @@ export class GraphicsMenu {
   }
 
   toggle(force?: boolean): void { this.setOpen(force ?? this.element.hidden); }
+
+  updateGamepadStatus(state: GamepadDebugState): void {
+    const text = state.connected
+      ? `Connected · ${state.id}${state.standardMapping ? '' : ' · non-standard mapping'}`
+      : 'Not Connected';
+    if (text === this.lastGamepadStatus) return;
+    this.lastGamepadStatus = text;
+    if (this.gamepadStatus) { this.gamepadStatus.textContent = text; this.gamepadStatus.classList.toggle('connected', state.connected); }
+  }
 
   private setOpen(open: boolean): void {
     this.element.hidden = !open;
@@ -139,6 +155,43 @@ export class GraphicsMenu {
     saveGraphicsSettings(this.settings); this.onChange(this.settings, false);
     if (!heavy) return; clearTimeout(this.heavyTimer); this.heavyTimer = window.setTimeout(() => this.onChange(this.settings, true), 280);
   }
+
+  private addGamepadSection(parent: HTMLElement): void {
+    const section = document.createElement('section'); section.dataset.section = 'CONTROLS';
+    section.innerHTML = '<h3>CONTROLS</h3><div class="gamepad-status"><strong>GAMEPAD</strong><span>Not Connected</span></div>';
+    this.gamepadStatus = section.querySelector('.gamepad-status span');
+    const addToggle = (key: 'enabled' | 'vibration', labelText: string): void => {
+      const label = document.createElement('label'); label.className = 'graphics-toggle';
+      label.innerHTML = `<span>${labelText}</span><input type="checkbox"><i></i>`;
+      const input = label.querySelector('input') as HTMLInputElement; input.checked = this.gamepadSettings[key]; input.dataset.gamepadKey = key;
+      input.addEventListener('change', () => { this.gamepadSettings[key] = input.checked; this.gamepadChanged(); });
+      section.appendChild(label);
+    };
+    const addRange = (key: 'steeringDeadzone' | 'cameraDeadzone', labelText: string): void => {
+      const label = document.createElement('label'); label.className = 'graphics-control';
+      label.innerHTML = `<span>${labelText}<output></output></span><input type="range" min="0.05" max="0.30" step="0.01">`;
+      const input = label.querySelector('input') as HTMLInputElement; const output = label.querySelector('output') as HTMLOutputElement;
+      input.value = String(this.gamepadSettings[key]); input.dataset.gamepadKey = key;
+      const render = (): void => { output.value = `${Math.round(Number(input.value) * 100)}%`; }; render();
+      input.addEventListener('input', () => { this.gamepadSettings[key] = Number(input.value); render(); this.gamepadChanged(); });
+      section.appendChild(label);
+    };
+    addToggle('enabled', 'Gamepad Enabled'); addRange('steeringDeadzone', 'Steering Deadzone');
+    addRange('cameraDeadzone', 'Camera Deadzone'); addToggle('vibration', 'Vibration');
+    const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'graphics-reset'; reset.textContent = 'RESET GAMEPAD TO DEFAULT';
+    reset.addEventListener('click', () => { this.gamepadSettings = resetGamepadSettings(); this.refreshGamepad(); this.onGamepadChange(this.gamepadSettings); });
+    section.appendChild(reset); parent.appendChild(section);
+  }
+
+  private refreshGamepad(): void {
+    this.element.querySelectorAll<HTMLInputElement>('[data-gamepad-key]').forEach((input) => {
+      const key = input.dataset.gamepadKey as keyof GamepadSettings;
+      if (input.type === 'checkbox') input.checked = Boolean(this.gamepadSettings[key]);
+      else { input.value = String(this.gamepadSettings[key]); input.dispatchEvent(new Event('input')); }
+    });
+  }
+
+  private gamepadChanged(): void { saveGamepadSettings(this.gamepadSettings); this.onGamepadChange(this.gamepadSettings); }
 
   private refresh(): void {
     this.element.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-key]').forEach((input) => {

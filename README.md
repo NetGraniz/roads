@@ -54,6 +54,8 @@ Desktop:
 
 On touch devices, the game displays a wide steering surface on the left and large throttle/brake controls on the right, plus **AUTO** and **RESET** buttons. Landscape orientation is recommended but portrait remains usable.
 
+Standard-mapped Xbox and PlayStation-style gamepads are supported. The left stick steers, RT/R2 accelerates, LT/L2 brakes, A/Cross applies the handbrake channel, Y/Triangle changes camera, B/Circle resets the car, the D-pad adjusts cruise speed or changes music, Start/Options opens settings, and the right stick orbits the camera. Deadzones, vibration, and connection status are available under **CONTROLS** in the settings panel.
+
 Steering takes over from autopilot immediately, while braking disengages both autopilot and cruise control. The accelerator remains available as a temporary speed override.
 
 The instrument-style cruise panel sets a shared target from 5 to 375 km/h for both manual driving and autopilot. In manual mode cruise controls the pedals while the player steers. Holding the accelerator temporarily overrides the target for a smooth boost; releasing it returns to the selected speed. Braking disengages both cruise control and autopilot. Steering takes over from autopilot without dropping the active cruise target.
@@ -85,7 +87,7 @@ Landscape detail is split into near (88 m), mid (280 m), and far (820 m) zones. 
 - `src/game` — main loop, renderer, scene, resize handling, damped cameras
 - `src/world` — deterministic road function, chunk pool, terrain, procedural vegetation factory, instancing, shader wind, and LOD
 - `src/vehicle` — original lofted muscle-coupe model, lightweight vehicle dynamics, autopilot
-- `src/input` — keyboard and Pointer Events input
+- `src/input` — unified keyboard, Pointer Events, and standard Gamepad API input
 - `src/audio` — synthesized engine and band-limited tire rumble, plus a very low-level oscillator airflow layer without looping white-noise wind
 - `src/ui` — start screen and responsive HUD
 - `src/config` — centralized tuning values

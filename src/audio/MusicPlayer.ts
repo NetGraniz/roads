@@ -265,6 +265,9 @@ export class MusicPlayer {
     if (play) void this.play().catch(() => this.renderPlayback());
   }
 
+  previousTrack(): void { this.previous(); }
+  nextTrack(): void { this.next(true); }
+
   private async togglePlay(): Promise<void> {
     if (this.tracks.length === 0) return;
     if (this.audio.paused) await this.play().catch(() => undefined);

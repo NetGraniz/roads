@@ -1,6 +1,7 @@
 import { CONFIG, IS_COARSE_POINTER } from '../config/gameConfig';
 import { mpsToKmh } from '../config/speedUnits';
 import type { CruiseState } from '../vehicle/CruiseController';
+import type { InputDevice } from '../input/InputManager';
 
 export interface UIActions {
   start: () => void | Promise<void>;
@@ -33,8 +34,10 @@ export class UI {
   private readonly cruiseTarget: HTMLElement;
   private readonly cruiseMode: HTMLElement;
   private readonly cruiseRange: HTMLInputElement;
+  private readonly controlsCopy: HTMLElement;
+  private inputDevice: InputDevice = IS_COARSE_POINTER ? 'touch' : 'keyboard';
 
-  constructor(root: HTMLElement, actions: UIActions) {
+  constructor(private readonly root: HTMLElement, actions: UIActions) {
     root.innerHTML = `
       <div class="game-shell">
         <div class="canvas-host" id="canvas-host"></div>
@@ -72,7 +75,7 @@ export class UI {
             <div class="eyebrow">ПРОЦЕДУРНАЯ ПОЕЗДКА</div>
             <h1>Quiet Mile</h1>
             <p>Дорога без финиша. Езжайте в своём ритме или доверьте путь автопилоту.</p>
-            <div class="controls-copy">${IS_COARSE_POINTER
+            <div class="controls-copy" id="controls-copy">${IS_COARSE_POINTER
               ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа · круиз 5–375 км/ч на панели</span>'
               : '<b>WASD / стрелки — управление</b><span>Газ временно ускоряет круиз · тормоз отключает его · P — автопилот</span>'}</div>
             <button id="start" class="start-button">START DRIVE <span>→</span></button>
@@ -91,6 +94,7 @@ export class UI {
     this.cruiseTarget = this.required('cruise-target');
     this.cruiseMode = this.required('cruise-mode');
     this.cruiseRange = this.required('cruise-range') as HTMLInputElement;
+    this.controlsCopy = this.required('controls-copy');
     this.required('start').addEventListener('click', async () => { await actions.start(); this.startScreen.classList.add('hidden'); });
     this.required('auto-touch').addEventListener('click', actions.toggleAuto);
     this.required('reset-touch').addEventListener('click', actions.reset);
@@ -127,6 +131,15 @@ export class UI {
     this.cruisePanel.style.setProperty('--cruise-progress', `${progress}%`);
   }
   setMuted(muted: boolean): void { this.soundButton.textContent = muted ? 'ЗВУК OFF' : 'ЗВУК ON'; }
+  setInputDevice(device: InputDevice): void {
+    if (device === this.inputDevice) return;
+    this.inputDevice = device; this.root.dataset.inputDevice = device;
+    this.controlsCopy.innerHTML = device === 'gamepad'
+      ? '<b>Левый стик — руль · RT газ · LT тормоз</b><span>Правый стик — камера · Y камера · B возврат · D-pad круиз и музыка</span>'
+      : device === 'touch'
+        ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа · круиз 5–375 км/ч на панели</span>'
+        : '<b>WASD / стрелки — управление</b><span>Газ временно ускоряет круиз · тормоз отключает его · P — автопилот</span>';
+  }
   setDebug(enabled: boolean): void { this.debugPanel.classList.toggle('visible', enabled); }
   updateDebug(text: string): void { this.debugPanel.textContent = text; }
   private bindRepeatButton(element: HTMLElement, action: () => void): void {

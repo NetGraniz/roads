@@ -134,4 +134,8 @@ h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .
 @media (min-width: 900px) { .top-actions, .music-player { transition: right .2s ease; }.graphics-open .top-actions, .graphics-open .music-player { right: max(446px, calc(env(safe-area-inset-right) + 430px)); } }
 @media (pointer: coarse) { .music-player { right: max(18px, env(safe-area-inset-right)); bottom: max(142px, calc(env(safe-area-inset-bottom) + 122px)); width: min(320px, calc(100vw - 36px)); } }
 @media (pointer: coarse) and (orientation: portrait) { .music-player { right: 50%; bottom: max(274px, calc(env(safe-area-inset-bottom) + 254px)); transform: translateX(50%); } }
+.gamepad-status { display: grid; gap: 3px; margin: 0 0 12px; padding: 10px 11px; border: 1px solid #ffffff14; border-radius: 10px; background: #ffffff08; }
+.gamepad-status strong { color: #d7ef8a; font-size: .62rem; letter-spacing: .12em; }
+.gamepad-status span { overflow: hidden; color: #aab9b6; font-size: .62rem; text-overflow: ellipsis; white-space: nowrap; }
+.gamepad-status span.connected { color: #edf4ee; }
 @media (max-height: 520px) and (pointer: coarse) { .music-player { right: 50%; bottom: max(125px, calc(env(safe-area-inset-bottom) + 105px)); width: min(300px, 42vw); transform: translateX(50%); } }

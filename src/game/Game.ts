@@ -12,7 +12,7 @@ import { MusicPlayer, type BassAnalysis } from '../audio/MusicPlayer';
 import { CONFIG, GRAPHICS_PROFILES } from '../config/gameConfig';
 import { loadGraphicsSettings, type GraphicsSettings } from '../config/GraphicsSettings';
 import { mpsToKmh } from '../config/speedUnits';
-import { InputManager } from '../input/InputManager';
+import { InputManager, runGamepadInputProbe } from '../input/InputManager';
 import { UI } from '../ui/UI';
 import { GraphicsMenu } from '../ui/GraphicsMenu';
 import { AutopilotController } from '../vehicle/AutopilotController';
@@ -68,6 +68,7 @@ export class Game {
   private physicsStepsSinceDiagnostics = 0;
   private physicsFps = 60;
   private chunkGenerationMs = 0;
+  private wasOnRoad = true;
   private maxFrameTimeMs = 0;
   private lastMaxFrameTimeMs = 0;
   private readonly lastBass: BassAnalysis = {
@@ -94,8 +95,6 @@ export class Game {
       setCruiseTarget: (targetKph) => this.cruise.setTargetKph(targetKph)
     });
     this.music = new MusicPlayer(root);
-    this.graphicsMenu = new GraphicsMenu(root, (settings, heavy) => this.applyGraphics(settings, heavy));
-    this.settings = this.graphicsMenu.settings;
     this.input = new InputManager({
       toggleAutopilot: () => this.toggleAuto(), reset: () => this.reset(), toggleMute: () => this.toggleMute(),
       toggleCamera: () => this.cameraController.toggle(this.vehicle), toggleDebug: () => this.toggleDebug(),
@@ -103,8 +102,14 @@ export class Game {
       toggleFreeCamera: () => this.cameraController.toggleFreeCamera(this.vehicle),
       toggleVehicleWireframe: () => this.toggleVehicleWireframe(),
       toggleCruise: () => this.toggleCruise(), adjustCruise: (deltaKph) => this.cruise.adjustTargetKph(deltaKph),
-      jumpToRegion: (type) => this.jumpToRegion(type)
+      jumpToRegion: (type) => this.jumpToRegion(type), previousTrack: () => this.music.previousTrack(),
+      nextTrack: () => this.music.nextTrack(), toggleSettings: () => this.graphicsMenu.toggle(),
+      orbitCamera: (x, y, dt) => this.cameraController.applyGamepadOrbit(x, y, dt)
     });
+    this.graphicsMenu = new GraphicsMenu(root, (settings, heavy) => this.applyGraphics(settings, heavy),
+      (gamepadSettings) => this.input.setGamepadSettings(gamepadSettings));
+    this.input.setGamepadSettings(this.graphicsMenu.gamepadSettings);
+    this.settings = this.graphicsMenu.settings;
     this.input.bindTouch(this.ui.steering, this.ui.throttle, this.ui.brake);
     this.setupScene();
     if (import.meta.env.DEV && query.has('vehicleSilhouette')) this.vehicle.setVehicleSilhouette(true);
@@ -161,6 +166,9 @@ export class Game {
       this.renderer.domElement.dataset.bridgeSurfaceProbe = this.world.road.runBridgeSurfaceProbe() ? 'passed' : 'failed';
       this.renderer.domElement.dataset.riverCorridorProbe = this.world.road.runRiverCorridorProbe() ? 'passed' : 'failed';
       this.renderer.domElement.dataset.regionContinuityProbe = this.world.road.runRegionContinuityProbe() ? 'passed' : 'failed';
+      const gamepadProbe = runGamepadInputProbe();
+      this.renderer.domElement.dataset.gamepadInputProbe = gamepadProbe.passed ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.gamepadInputResults = JSON.stringify(gamepadProbe);
     }
     if (import.meta.env.DEV && query.has('regionTest')) {
       const lifecycle = this.world.runRegionLifecycleProbe();
@@ -272,6 +280,10 @@ export class Game {
     this.lastTime = time;
     this.maxFrameTimeMs = Math.max(this.maxFrameTimeMs, rawDelta * 1000);
     this.smoothedFps += ((rawDelta > 0 ? 1 / rawDelta : 60) - this.smoothedFps) * 0.08;
+    this.input.pollGamepad(frameDelta);
+    const gamepad = this.input.getGamepadDebugState();
+    this.ui.setInputDevice(gamepad.lastInputDevice);
+    this.graphicsMenu.updateGamepadStatus(gamepad);
 
     if (this.started) {
       this.accumulator += frameDelta;
@@ -330,6 +342,8 @@ export class Game {
       control = this.cruise.update(this.vehicle, manual);
     }
     this.vehicle.update(dt, control);
+    if (this.wasOnRoad && !this.vehicle.onRoad) this.input.pulseHaptic(.24, 85);
+    this.wasOnRoad = this.vehicle.onRoad;
     this.odometer.record(this.vehicle.position);
     const backfire = this.vehicle.consumeBackfire();
     if (backfire > 0) this.audio.triggerBackfire(backfire);
@@ -353,6 +367,7 @@ export class Game {
     this.lastMaxFrameTimeMs = this.maxFrameTimeMs;
     this.maxFrameTimeMs = 0;
     const cameraState = this.cameraController.getDebugState();
+    const gamepad = this.input.getGamepadDebugState();
     const streakState = this.speedStreakPass.getDebugState();
     this.renderer.domElement.dataset.fps = this.smoothedFps.toFixed(1);
     this.renderer.domElement.dataset.frameTime = (1000 / Math.max(1, this.smoothedFps)).toFixed(2);
@@ -368,6 +383,15 @@ export class Game {
     this.renderer.domElement.dataset.bassSecondsSinceHit = this.lastBass.secondsSinceHit.toFixed(3);
     this.renderer.domElement.dataset.bassPulseStrength = cameraState.bassPulseStrength.toFixed(4);
     this.renderer.domElement.dataset.bassCameraOffset = cameraState.bassCameraOffset.toFixed(4);
+    this.renderer.domElement.dataset.gamepadConnected = gamepad.connected ? 'true' : 'false';
+    this.renderer.domElement.dataset.gamepadId = gamepad.id;
+    this.renderer.domElement.dataset.gamepadLeftStickX = gamepad.leftStickX.toFixed(3);
+    this.renderer.domElement.dataset.gamepadRightStickX = gamepad.rightStickX.toFixed(3);
+    this.renderer.domElement.dataset.gamepadRightStickY = gamepad.rightStickY.toFixed(3);
+    this.renderer.domElement.dataset.gamepadThrottle = gamepad.throttle.toFixed(3);
+    this.renderer.domElement.dataset.gamepadBrake = gamepad.brake.toFixed(3);
+    this.renderer.domElement.dataset.gamepadSteering = gamepad.steering.toFixed(3);
+    this.renderer.domElement.dataset.lastInputDevice = gamepad.lastInputDevice;
     this.renderer.domElement.dataset.audioContextState = this.lastBass.audioContextState;
     this.renderer.domElement.dataset.speedEffect = cameraState.speedEffect.toFixed(4);
     this.renderer.domElement.dataset.speedEffectsMaster = cameraState.speedMaster.toFixed(4);
@@ -505,6 +529,9 @@ export class Game {
       `GEAR ${this.vehicle.gear}/6  RPM ${this.vehicle.rpm.toFixed(0)}`,
       `CAM ${this.camera.position.x.toFixed(1)}, ${this.camera.position.y.toFixed(1)}, ${this.camera.position.z.toFixed(1)}  D ${cameraDistance.toFixed(1)}`,
       `ORBIT yaw ${(cameraState.orbitYaw * 180 / Math.PI).toFixed(1)}° pitch ${(cameraState.orbitPitch * 180 / Math.PI).toFixed(1)}° d ${cameraState.orbitDistance.toFixed(1)}${cameraState.isUserOrbiting ? ' DRAG' : ''}`,
+      `GAMEPAD ${gamepad.connected ? 'CONNECTED' : 'NOT CONNECTED'}  ${gamepad.id || '—'}  MAP ${gamepad.standardMapping ? 'STANDARD' : '—'}`,
+      `PAD LX ${gamepad.leftStickX.toFixed(3)}  RX/RY ${gamepad.rightStickX.toFixed(3)}/${gamepad.rightStickY.toFixed(3)}  THR ${gamepad.throttle.toFixed(3)}  BRK ${gamepad.brake.toFixed(3)}  STEER ${gamepad.steering.toFixed(3)}`,
+      `LAST INPUT ${gamepad.lastInputDevice.toUpperCase()}  HAPTICS ${gamepad.hapticsSupported ? 'YES' : 'NO'}`,
       `SUN ${shadowState.sun.x.toFixed(1)}, ${shadowState.sun.y.toFixed(1)}, ${shadowState.sun.z.toFixed(1)}  TARGET ${shadowState.target.x.toFixed(1)}, ${shadowState.target.y.toFixed(1)}, ${shadowState.target.z.toFixed(1)}`,
       `SHADOW ${shadowState.bounds}  INSPECT ${this.cameraController.isFreeCameraEnabled() ? 'ON' : 'OFF'} (F4)  WIREFRAME F6`,
       `DEV REGION JUMPS F8 FIELDS / F9 COAST / F10 RIVER_BRIDGE`,
