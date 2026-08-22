@@ -322,9 +322,10 @@ export class WorldChunk {
       const s = start + longitudinal / CONFIG.road.chunkSegments * CONFIG.road.chunkLength;
       const sample = this.roadGenerator.sample(s, this.sampleA);
       for (let cross = 0; cross < row; cross++) {
+        const riverHalfWidth = region.type === 'river_bridge' ? this.roadGenerator.getRiverWaterHalfWidth(s) : 0;
         const lateral = region.type === 'coast'
           ? region.waterSide * MathUtils.lerp(inner, CONFIG.world.farTerrainRadius + 120, cross / (row - 1))
-          : MathUtils.lerp(-235, 235, cross / (row - 1));
+          : MathUtils.lerp(-riverHalfWidth, riverHalfWidth, cross / (row - 1));
         positions.setXYZ(longitudinal * row + cross,
           sample.position.x + sample.right.x * lateral, this.roadGenerator.getWaterLevel(s),
           sample.position.z + sample.right.z * lateral);
@@ -418,7 +419,7 @@ export class WorldChunk {
     const coastBlend = region.type === 'coast' ? region.blend : 0;
     const riverBlend = region.type === 'river_bridge' ? region.blend : 0;
     const rockCount = Math.max(0, Math.round(CONFIG.world.rockDensity * this.objectScale *
-      (1 - fieldsBlend * 0.65) * (1 + coastBlend * 0.8) * (1 - riverBlend * 0.45)));
+      (1 - fieldsBlend * 0.65) * (1 + coastBlend * 0.8) * (1 - riverBlend * 0.78)));
     this.rocks.count = rockCount;
     for (let i = 0; i < rockCount; i++) {
       const s = start + hash01(this.roadGenerator.seed + 4, this.index, i * 3) * CONFIG.road.chunkLength;

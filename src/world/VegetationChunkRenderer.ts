@@ -141,10 +141,10 @@ export class VegetationChunkRenderer {
     const fieldsBlend = region.type === 'fields' ? region.blend : 0;
     const coastBlend = region.type === 'coast' ? region.blend : 0;
     const riverBlend = region.type === 'river_bridge' ? region.blend : 0;
-    const treeRegionScale = (1 + (0.12 - 1) * fieldsBlend) * (1 + (0.42 - 1) * coastBlend) * (1 - riverBlend * 0.86);
-    const forestRegionScale = (1 + (0.05 - 1) * fieldsBlend) * (1 + (0.28 - 1) * coastBlend) * (1 - riverBlend * 0.94);
-    const grassRegionScale = (1 + (1.35 - 1) * fieldsBlend) * (1 + (0.72 - 1) * coastBlend) * (1 - riverBlend * 0.35);
-    const bushRegionScale = (1 + (0.72 - 1) * fieldsBlend) * (1 + (1.15 - 1) * coastBlend) * (1 - riverBlend * 0.5);
+    const treeRegionScale = (1 + (0.12 - 1) * fieldsBlend) * (1 + (0.42 - 1) * coastBlend) * (1 - riverBlend * 0.97);
+    const forestRegionScale = (1 + (0.05 - 1) * fieldsBlend) * (1 + (0.28 - 1) * coastBlend) * (1 - riverBlend * 0.99);
+    const grassRegionScale = (1 + (1.35 - 1) * fieldsBlend) * (1 + (0.72 - 1) * coastBlend) * (1 - riverBlend * 0.55);
+    const bushRegionScale = (1 + (0.72 - 1) * fieldsBlend) * (1 + (1.15 - 1) * coastBlend) * (1 - riverBlend * 0.88);
     const edgeTrees = Math.max(0, Math.round(CONFIG.world.treeDensity * this.treeScale * treeRegionScale));
     const forestTrees = Math.max(0, Math.round(CONFIG.world.forestWallDensity * this.treeScale * forestRegionScale));
     for (let i = 0; i < edgeTrees; i++) this.placeTree(i, start, false);

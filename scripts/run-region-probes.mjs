@@ -17,9 +17,10 @@ const source = `
     const schedule = runRegionScheduleProbe(CONFIG.seed, 1_000_000);
     const continuity = road.runRegionContinuityProbe(1_000_000);
     const bridgeSurface = road.runBridgeSurfaceProbe();
+    const riverCorridor = road.runRiverCorridorProbe();
     const lifecycle = world.runRegionLifecycleProbe(500_000);
-    return { schedule, continuity, bridgeSurface, lifecycle,
-      passed: schedule.passed && continuity && bridgeSurface && lifecycle.passed };
+    return { schedule, continuity, bridgeSurface, riverCorridor, lifecycle,
+      passed: schedule.passed && continuity && bridgeSurface && riverCorridor && lifecycle.passed };
   }
 `;
 

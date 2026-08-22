@@ -18,6 +18,8 @@ export interface RegionScheduleProbeResult {
   passed: boolean;
   specialRegions: number;
   minimumForestGap: number;
+  minimumTypeGap: Record<SpecialWorldRegionType, number>;
+  averageStartInterval: Record<SpecialWorldRegionType, number>;
   typeCounts: Record<SpecialWorldRegionType, number>;
   deterministic: boolean;
   differentSeed: boolean;
@@ -28,8 +30,22 @@ interface SpecialRegionRecord extends WorldRegionSample {
 }
 
 const SPECIAL_TYPES: readonly SpecialWorldRegionType[] = ['fields', 'coast', 'river_bridge'];
-const MINIMUM_FOREST_GAP = 100_000;
-const RANDOM_FOREST_GAP = 60_000;
+const MINIMUM_FOREST_GAP = 24_000;
+const FIRST_REGION_RANGE: Record<SpecialWorldRegionType, readonly [number, number]> = {
+  fields: [40_000, 70_000],
+  river_bridge: [55_000, 85_000],
+  coast: [120_000, 180_000]
+};
+const TYPE_COOLDOWN_RANGE: Record<SpecialWorldRegionType, readonly [number, number]> = {
+  fields: [35_000, 65_000],
+  river_bridge: [45_000, 78_000],
+  coast: [190_000, 300_000]
+};
+const TYPE_HASH_SALT: Record<SpecialWorldRegionType, number> = {
+  fields: 11,
+  river_bridge: 23,
+  coast: 37
+};
 const BRIDGE_CHUNK_LENGTH = 72;
 const BRIDGE_CHUNKS = 14;
 
@@ -108,9 +124,16 @@ export class WorldRegionDirector {
     while (this.regions.length === 0 || this.regions[this.regions.length - 1].startDistance <= distance) {
       const index = this.regions.length;
       const previousEnd = index === 0 ? 0 : this.regions[index - 1].endDistance;
-      const gap = MINIMUM_FOREST_GAP + hash01(this.seed + 4101, index, 0) * RANDOM_FOREST_GAP;
-      const startDistance = previousEnd + gap;
-      const type = this.typeForIndex(index);
+      let type: SpecialWorldRegionType = 'fields';
+      let requestedStart = Number.POSITIVE_INFINITY;
+      for (const candidateType of SPECIAL_TYPES) {
+        const candidateStart = this.nextStartForType(candidateType);
+        if (candidateStart < requestedStart) {
+          requestedStart = candidateStart;
+          type = candidateType;
+        }
+      }
+      const startDistance = Math.max(requestedStart, previousEnd + MINIMUM_FOREST_GAP);
       const durationRoll = hash01(this.seed + 4103, index, 1);
       const duration = type === 'fields' ? 6_000 + durationRoll * 9_000
         : type === 'coast' ? 8_000 + durationRoll * 7_000
@@ -130,12 +153,18 @@ export class WorldRegionDirector {
     }
   }
 
-  private typeForIndex(index: number): SpecialWorldRegionType {
-    const bag = Math.floor(index / SPECIAL_TYPES.length);
-    const position = index % SPECIAL_TYPES.length;
-    return [...SPECIAL_TYPES]
-      .sort((a, b) => hash01(this.seed + 4201, bag, SPECIAL_TYPES.indexOf(a)) -
-        hash01(this.seed + 4201, bag, SPECIAL_TYPES.indexOf(b)))[position];
+  private nextStartForType(type: SpecialWorldRegionType): number {
+    let previous: SpecialRegionRecord | undefined;
+    let occurrence = 0;
+    for (const region of this.regions) {
+      if (region.type !== type) continue;
+      previous = region;
+      occurrence++;
+    }
+    const range = previous ? TYPE_COOLDOWN_RANGE[type] : FIRST_REGION_RANGE[type];
+    const roll = hash01(this.seed + 4201 + TYPE_HASH_SALT[type], occurrence, TYPE_HASH_SALT[type]);
+    const spacing = range[0] + (range[1] - range[0]) * roll;
+    return previous ? previous.endDistance + spacing : spacing;
   }
 
   private copySample(source: SpecialRegionRecord, target?: WorldRegionSample, blend = source.blend,
@@ -169,18 +198,43 @@ export function runRegionScheduleProbe(seed: number, maxDistance = 1_000_000): R
   const changed = new WorldRegionDirector(seed + 1).getSchedule(maxDistance);
   let minimumForestGap = Number.POSITIVE_INFINITY;
   const typeCounts: Record<SpecialWorldRegionType, number> = { fields: 0, coast: 0, river_bridge: 0 };
+  const minimumTypeGap: Record<SpecialWorldRegionType, number> = {
+    fields: Number.POSITIVE_INFINITY, coast: Number.POSITIVE_INFINITY, river_bridge: Number.POSITIVE_INFINITY
+  };
+  const intervalSums: Record<SpecialWorldRegionType, number> = { fields: 0, coast: 0, river_bridge: 0 };
+  const intervalCounts: Record<SpecialWorldRegionType, number> = { fields: 0, coast: 0, river_bridge: 0 };
+  const previousByType: Partial<Record<SpecialWorldRegionType, WorldRegionSample>> = {};
   for (let index = 0; index < first.length; index++) {
-    typeCounts[first[index].type as SpecialWorldRegionType]++;
+    const type = first[index].type as SpecialWorldRegionType;
+    typeCounts[type]++;
     const previousEnd = index === 0 ? 0 : first[index - 1].endDistance;
     minimumForestGap = Math.min(minimumForestGap, first[index].startDistance - previousEnd);
+    const sameTypePrevious = previousByType[type];
+    if (sameTypePrevious) {
+      minimumTypeGap[type] = Math.min(minimumTypeGap[type], first[index].startDistance - sameTypePrevious.endDistance);
+      intervalSums[type] += first[index].startDistance - sameTypePrevious.startDistance;
+      intervalCounts[type]++;
+    }
+    previousByType[type] = first[index];
   }
+  const averageStartInterval: Record<SpecialWorldRegionType, number> = {
+    fields: intervalSums.fields / Math.max(1, intervalCounts.fields),
+    coast: intervalSums.coast / Math.max(1, intervalCounts.coast),
+    river_bridge: intervalSums.river_bridge / Math.max(1, intervalCounts.river_bridge)
+  };
   const fingerprint = (items: readonly WorldRegionSample[]): string => items
     .map((item) => `${item.type}:${item.startDistance.toFixed(3)}:${item.endDistance.toFixed(3)}`).join('|');
   const deterministic = fingerprint(first) === fingerprint(repeated);
   const differentSeed = fingerprint(first) !== fingerprint(changed);
-  const allTypes = SPECIAL_TYPES.every((type) => typeCounts[type] > 0);
+  const allTypes = SPECIAL_TYPES.every((type) => typeCounts[type] > 1);
+  const frequenciesPass = typeCounts.fields > typeCounts.coast && typeCounts.river_bridge > typeCounts.coast &&
+    minimumTypeGap.fields >= TYPE_COOLDOWN_RANGE.fields[0] &&
+    minimumTypeGap.river_bridge >= TYPE_COOLDOWN_RANGE.river_bridge[0] &&
+    minimumTypeGap.coast >= TYPE_COOLDOWN_RANGE.coast[0];
   return {
-    passed: first.length >= 6 && minimumForestGap >= MINIMUM_FOREST_GAP && allTypes && deterministic && differentSeed,
-    specialRegions: first.length, minimumForestGap, typeCounts, deterministic, differentSeed
+    passed: first.length >= 12 && minimumForestGap >= MINIMUM_FOREST_GAP && allTypes && frequenciesPass &&
+      deterministic && differentSeed,
+    specialRegions: first.length, minimumForestGap, minimumTypeGap, averageStartInterval,
+    typeCounts, deterministic, differentSeed
   };
 }

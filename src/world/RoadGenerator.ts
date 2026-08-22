@@ -176,14 +176,24 @@ export class RoadGenerator {
     return region.type === 'coast' ? -5.8 : -6.5;
   }
 
+  getRiverWaterHalfWidth(roadDistance: number): number {
+    const region = this.regions.sample(roadDistance, this.regionSample);
+    if (region.type !== 'river_bridge') return 0;
+    const strength = region.blend * this.bridgeValleyInfluence(roadDistance, region);
+    return 180 + strength * 470;
+  }
+
   adjustSceneryLateral(roadDistance: number, lateral: number): number {
     const region = this.regions.sample(roadDistance, this.regionSample);
     if (region.type === 'coast' && region.blend > 0.15 && Math.sign(lateral) === region.waterSide) {
       return -region.waterSide * Math.max(10, Math.abs(lateral));
     }
-    if (region.type === 'river_bridge' && this.bridgeValleyInfluence(roadDistance, region) > 0.15) {
+    if (region.type === 'river_bridge') {
+      const strength = region.blend * this.bridgeValleyInfluence(roadDistance, region);
+      if (strength <= 0.04) return lateral;
       const side = lateral < 0 ? -1 : 1;
-      return side * Math.max(Math.abs(lateral), 175 + region.blend * 25);
+      const exclusionDistance = 170 + strength * 550;
+      return side * Math.max(Math.abs(lateral), exclusionDistance);
     }
     return lateral;
   }
@@ -239,6 +249,24 @@ export class RoadGenerator {
     return Math.abs((bridge.bridgeEnd - bridge.bridgeStart) - 1008) < 0.01;
   }
 
+  runRiverCorridorProbe(): boolean {
+    const region = this.regions.nextSpecial(0, 'river_bridge');
+    const sample = this.createSample();
+    const checkpoints = [region.bridgeStart + 36, (region.bridgeStart + region.bridgeEnd) * 0.5, region.bridgeEnd - 36];
+    for (const distance of checkpoints) {
+      if (this.getRiverWaterHalfWidth(distance) < 640) return false;
+      if (Math.abs(this.adjustSceneryLateral(distance, 25)) < 700 ||
+        Math.abs(this.adjustSceneryLateral(distance, -25)) < 700) return false;
+      this.sample(distance, sample);
+      for (const side of [-1, 1]) {
+        const x = sample.position.x + sample.right.x * side * 500;
+        const z = sample.position.z + sample.right.z * side * 500;
+        if (this.terrainHeight(x, z) > this.getWaterLevel(distance) - 0.5) return false;
+      }
+    }
+    return true;
+  }
+
   runRegionContinuityProbe(maxDistance = 1_000_000): boolean {
     const sampleA = this.createSample();
     const sampleB = this.createSample();
@@ -290,7 +318,9 @@ export class RoadGenerator {
     if (region.type === 'river_bridge') {
       const valleyInfluence = this.bridgeValleyInfluence(s, region) * region.blend;
       const lateral = Math.abs(x - roadX);
-      const bank = this.smoothstep((lateral - 145) / 180);
+      const waterHalfWidth = 180 + valleyInfluence * 470;
+      const bankStart = waterHalfWidth * 0.78;
+      const bank = this.smoothstep((lateral - bankStart) / 275);
       const valleyFloor = this.getWaterLevel(s) - 3.8 + Math.sin(x * 0.024 + logicalZ * 0.005) * 0.7;
       const valleyTerrain = valleyFloor + (base + forestHills * blend - valleyFloor) * bank;
       terrain += (valleyTerrain - terrain) * valleyInfluence;
@@ -411,7 +441,7 @@ export class RoadGenerator {
   }
   private bridgeValleyInfluence(s: number, region: WorldRegionSample): number {
     if (region.bridgeStart < 0) return 0;
-    return this.smoothstep((s - (region.bridgeStart - 520)) / 520)
-      * this.smoothstep(((region.bridgeEnd + 520) - s) / 520);
+    return this.smoothstep((s - (region.bridgeStart - 1_200)) / 1_200)
+      * this.smoothstep(((region.bridgeEnd + 1_200) - s) / 1_200);
   }
 }

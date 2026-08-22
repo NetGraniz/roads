@@ -159,6 +159,7 @@ export class Game {
       this.renderer.domElement.dataset.regionScheduleProbe = regionProbe.passed ? 'passed' : 'failed';
       this.renderer.domElement.dataset.regionScheduleResults = JSON.stringify(regionProbe);
       this.renderer.domElement.dataset.bridgeSurfaceProbe = this.world.road.runBridgeSurfaceProbe() ? 'passed' : 'failed';
+      this.renderer.domElement.dataset.riverCorridorProbe = this.world.road.runRiverCorridorProbe() ? 'passed' : 'failed';
       this.renderer.domElement.dataset.regionContinuityProbe = this.world.road.runRegionContinuityProbe() ? 'passed' : 'failed';
     }
     if (import.meta.env.DEV && query.has('regionTest')) {
@@ -388,6 +389,9 @@ export class Game {
     const shadowState = this.atmosphere.getDebugState();
     const region = this.world.road.regions.sample(this.vehicle.roadDistance);
     const nextRegion = this.world.road.regions.nextSpecial(this.vehicle.roadDistance);
+    const nextFields = this.world.road.regions.nextSpecial(this.vehicle.roadDistance, 'fields');
+    const nextCoast = this.world.road.regions.nextSpecial(this.vehicle.roadDistance, 'coast');
+    const nextRiverBridge = this.world.road.regions.nextSpecial(this.vehicle.roadDistance, 'river_bridge');
     if (!this.world.hasChunk(this.vehicle.currentChunkIndex)) this.worldInvariantFailures++;
     const cameraDistance = this.camera.position.distanceTo(this.vehicle.renderPosition);
     this.renderer.domElement.dataset.progress = this.vehicle.roadDistance.toFixed(1);
@@ -445,6 +449,9 @@ export class Game {
     this.renderer.domElement.dataset.regionProgress = region.localT.toFixed(4);
     this.renderer.domElement.dataset.nextSpecialRegion = nextRegion.type;
     this.renderer.domElement.dataset.distanceToNextRegion = Math.max(0, nextRegion.startDistance - this.vehicle.roadDistance).toFixed(1);
+    this.renderer.domElement.dataset.distanceToNextFields = Math.max(0, nextFields.startDistance - this.vehicle.roadDistance).toFixed(1);
+    this.renderer.domElement.dataset.distanceToNextCoast = Math.max(0, nextCoast.startDistance - this.vehicle.roadDistance).toFixed(1);
+    this.renderer.domElement.dataset.distanceToNextRiverBridge = Math.max(0, nextRiverBridge.startDistance - this.vehicle.roadDistance).toFixed(1);
     this.renderer.domElement.dataset.bridgeSections = stats.bridgeSections.toString();
     this.renderer.domElement.dataset.cruiseEnabled = this.cruise.enabled ? 'true' : 'false';
     this.renderer.domElement.dataset.cruiseTargetKph = this.cruise.targetKph.toString();
@@ -487,6 +494,7 @@ export class Game {
       `ROAD ${this.vehicle.roadDistance.toFixed(1)}  CHUNK ${this.vehicle.currentChunkIndex}`,
       `REGION ${region.type.toUpperCase()} #${region.regionId}  ${(region.startDistance/1000).toFixed(1)}..${Number.isFinite(region.endDistance) ? (region.endDistance/1000).toFixed(1) : '∞'} km  ${(region.localT*100).toFixed(1)}%`,
       `NEXT ${nextRegion.type.toUpperCase()} IN ${(Math.max(0,nextRegion.startDistance-this.vehicle.roadDistance)/1000).toFixed(1)} km  BRIDGE SECTIONS ${stats.bridgeSections}`,
+      `TO FIELDS ${(Math.max(0,nextFields.startDistance-this.vehicle.roadDistance)/1000).toFixed(1)} km  COAST ${(Math.max(0,nextCoast.startDistance-this.vehicle.roadDistance)/1000).toFixed(1)} km  RIVER ${(Math.max(0,nextRiverBridge.startDistance-this.vehicle.roadDistance)/1000).toFixed(1)} km`,
       `LATERAL ${this.vehicle.lateralDistance.toFixed(2)}  HEADING ${this.vehicle.heading.toFixed(3)}`,
       `STEER ${(this.vehicle.steeringAngle * 180 / Math.PI).toFixed(1)}°  YAW RATE ${this.vehicle.yawRate.toFixed(3)}`,
       `ACTIVE ROAD/TERRAIN/VEGETATION ${stats.chunks}/${stats.chunks}/${stats.chunks}`,
