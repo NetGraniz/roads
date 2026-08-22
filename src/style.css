@@ -77,8 +77,10 @@ h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .
   .pedals { pointer-events: auto; position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: end; }
   .pedal { width: min(18vw, 112px); border-radius: 24px; background: #17353c80; border: 1px solid #ffffff36; font-size: .64rem; font-weight: 800; letter-spacing: .08em; }
   .pedal:active { background: #d7ef8a99; color: #17353c; }.gas { height: 112px; }.brake { height: 82px; }
-  .auto-touch, .reset-touch { pointer-events: auto; position: absolute; top: max(24px, env(safe-area-inset-top)); padding: 13px 16px; border-radius: 99px; background: #1e3138a6; font-size: .68rem; font-weight: 800; }
+  .auto-touch, .reset-touch, .graphics-touch { pointer-events: auto; position: absolute; padding: 13px 16px; border-radius: 99px; background: #1e3138a6; font-size: .68rem; font-weight: 800; }
   .auto-touch { right: max(18px, env(safe-area-inset-right)); }.reset-touch { left: max(18px, env(safe-area-inset-left)); }
+  .auto-touch, .reset-touch { top: max(24px, env(safe-area-inset-top)); }
+  .graphics-touch { top: max(76px, calc(env(safe-area-inset-top) + 52px)); right: max(18px, env(safe-area-inset-right)); }
   .speed { position: absolute; top: max(34px, calc(env(safe-area-inset-top) + 10px)); }
   .odometer { position: absolute; left: max(18px, env(safe-area-inset-left)); top: max(98px, calc(env(safe-area-inset-top) + 74px)); bottom: auto; min-width: 138px; margin-left: 0; padding: 8px 10px; }
 }
@@ -149,5 +151,24 @@ h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .
 .control-hints kbd { min-width: 27px; padding: 3px 5px; color: #f8f5e8d9; border: 1px solid #ffffff2b; border-radius: 6px; background: #ffffff0d; box-shadow: inset 0 -1px #0000002e; text-align: center; font: 750 .52rem/1 system-ui, sans-serif; }
 .graphics-open .control-hints { opacity: 0; }
 .gamepad-focus, .graphics-menu .gamepad-focus + i { outline: 2px solid #d7ef8a !important; outline-offset: 3px; }
+@media (pointer: coarse) {
+  .graphics-open .touch-controls, .graphics-open .touch-controls * { pointer-events: none; }
+  .graphics-menu {
+    position: fixed;
+    top: max(8px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: min(410px, calc(100vw - max(16px, env(safe-area-inset-left)) - max(16px, env(safe-area-inset-right))));
+    max-height: calc(100dvh - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom)));
+  }
+  .graphics-scroll { -webkit-overflow-scrolling: touch; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .graphics-menu {
+    left: max(8px, env(safe-area-inset-left));
+    width: auto;
+    border-radius: 18px;
+  }
+}
 @media (max-height: 620px) { .control-hints { top: 35%; transform: translateY(-50%) scale(.78); transform-origin: right center; } }
 @media (max-height: 520px) and (pointer: coarse) { .music-player { right: 50%; bottom: max(125px, calc(env(safe-area-inset-bottom) + 105px)); width: min(300px, 42vw); transform: translateX(50%); } }

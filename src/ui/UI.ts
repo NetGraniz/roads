@@ -64,6 +64,7 @@ export class UI {
             <div class="pedals"><button id="brake" class="pedal brake">ТОРМОЗ</button><button id="throttle" class="pedal gas">ГАЗ</button></div>
             <button id="auto-touch" class="auto-touch">AUTO</button>
             <button id="reset-touch" class="reset-touch">RESET</button>
+            <button id="graphics-touch" class="graphics-touch" aria-label="Настройки графики">НАСТРОЙКИ</button>
           </div>
         </div>
         <div class="orientation-hint" id="orientation-hint">Поверните устройство горизонтально<br><small>так дорога раскрывается шире</small></div>
@@ -101,6 +102,7 @@ export class UI {
     this.soundButton.addEventListener('click', () => actions.dispatch('mute'));
     this.required('camera').addEventListener('click', () => actions.dispatch('camera'));
     this.required('graphics').addEventListener('click', () => actions.dispatch('pause'));
+    this.required('graphics-touch').addEventListener('click', () => actions.dispatch('pause'));
     this.cruiseToggle.addEventListener('click', () => actions.dispatch('cruiseToggle'));
     this.bindRepeatButton(this.required('cruise-minus'), () => actions.dispatch('cruiseDown'));
     this.bindRepeatButton(this.required('cruise-plus'), () => actions.dispatch('cruiseUp'));
