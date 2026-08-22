@@ -83,8 +83,9 @@ h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .
   .reset-touch, .mobile-action-stack button { pointer-events: auto; min-height: 38px; padding: 9px 13px; border-radius: 99px; background: #1e3138a6; font-size: .58rem; font-weight: 800; white-space: nowrap; }
   .reset-touch { position: absolute; top: max(24px, env(safe-area-inset-top)); left: max(18px, env(safe-area-inset-left)); }
   .mobile-action-stack { position: absolute; top: max(18px, env(safe-area-inset-top)); right: max(18px, env(safe-area-inset-right)); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
-  .quick-controls { display: flex; align-items: center; justify-content: flex-end; gap: 6px; pointer-events: none; }
-  .mobile-action-stack .sound-touch { padding-inline: 11px; font-size: .52rem; }
+  .quick-controls { display: grid; grid-template-columns: repeat(2, max-content); align-items: center; justify-content: end; gap: 6px; pointer-events: none; }
+  .quick-controls button { min-height: 44px; }
+  .mobile-action-stack .sound-touch { grid-column: 1 / -1; justify-self: end; padding-inline: 11px; font-size: .52rem; }
   .mobile-action-stack .graphics-touch { min-height: 34px; padding-block: 7px; }
   .speed { position: absolute; top: max(34px, calc(env(safe-area-inset-top) + 10px)); }
   .odometer { position: absolute; left: max(18px, env(safe-area-inset-left)); top: max(98px, calc(env(safe-area-inset-top) + 74px)); bottom: auto; min-width: 138px; margin-left: 0; padding: 8px 10px; }
@@ -96,7 +97,8 @@ h1 { margin: 12px 0 15px; font-size: clamp(3.4rem, 11vw, 6.6rem); line-height: .
 }
 @media (pointer: coarse) and (orientation: landscape) {
   .mobile-action-stack { flex-direction: row; align-items: center; }
-  .quick-controls { order: 1; }
+  .quick-controls { order: 1; display: flex; }
+  .mobile-action-stack .sound-touch { grid-column: auto; }
   .mobile-action-stack .graphics-touch { order: 2; min-height: 38px; padding-block: 9px; }
 }
 @media (max-width: 620px) and (pointer: fine) { .cruise-panel { top: 76px; width: min(330px, calc(100vw - 32px)); }.top-actions { right: 16px; }.quality { display: none; } }

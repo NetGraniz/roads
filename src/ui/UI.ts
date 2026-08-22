@@ -68,6 +68,7 @@ export class UI {
             <div class="mobile-action-stack">
               <div class="quick-controls">
                 <button id="auto-touch" class="auto-touch">AUTO</button>
+                <button id="camera-touch" class="camera-touch" aria-label="Сменить камеру">КАМЕРА</button>
                 <button id="sound-touch" class="sound-touch" aria-label="Включить или выключить звук двигателя">ENGINE SOUND ON</button>
               </div>
               <button id="graphics-touch" class="graphics-touch" aria-label="Настройки графики">НАСТРОЙКИ</button>
@@ -111,6 +112,7 @@ export class UI {
     this.soundButton.addEventListener('click', () => actions.dispatch('mute'));
     this.touchSoundButton.addEventListener('click', () => actions.dispatch('mute'));
     this.required('camera').addEventListener('click', () => actions.dispatch('camera'));
+    this.required('camera-touch').addEventListener('click', () => actions.dispatch('camera'));
     this.required('graphics').addEventListener('click', () => actions.dispatch('pause'));
     this.required('graphics-touch').addEventListener('click', () => actions.dispatch('pause'));
     this.cruiseToggle.addEventListener('click', () => actions.dispatch('cruiseToggle'));
