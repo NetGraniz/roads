@@ -43,6 +43,7 @@ export class UI {
   private autopilotActive = false;
 
   constructor(private readonly root: HTMLElement, actions: UIActions) {
+    root.classList.add('main-menu-open');
     root.innerHTML = `
       <div class="game-shell">
         <div class="canvas-host" id="canvas-host"></div>
@@ -196,7 +197,11 @@ export class UI {
     this.renderControlHints();
   }
   isStartScreenOpen(): boolean { return !this.startScreen.classList.contains('hidden'); }
-  hideStartScreen(): void { this.startScreen.classList.add('hidden'); }
+  hideStartScreen(): void {
+    this.startScreen.classList.add('hidden');
+    const transitionDelay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380;
+    window.setTimeout(() => this.root.classList.remove('main-menu-open'), transitionDelay);
+  }
   closeStartControls(): boolean {
     if (this.startControlsPanel.hidden) return false;
     this.startControlsPanel.hidden = true; this.startControlsButton.setAttribute('aria-expanded', 'false'); return true;
