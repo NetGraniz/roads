@@ -127,7 +127,7 @@ export class RoadGenerator {
   getDrivingSurface(x: number, renderZ: number, target: GroundSurface): GroundSurface {
     target.height = this.terrainHeight(x, renderZ);
     target.paved = false;
-    if (this.startAreaShapeDistance(x, renderZ) <= 0) {
+    if (this.startAreaPavedShapeDistance(x, renderZ) <= 0) {
       target.height = this.sample(0, this.featureSample).position.y + 0.04;
       target.paved = true;
       return target;
@@ -170,6 +170,12 @@ export class RoadGenerator {
   adjustSceneryLateral(roadDistance: number, lateral: number): number {
     const region = this.regions.sample(roadDistance, this.regionSample);
     let adjusted = lateral;
+    if (roadDistance < 190) {
+      const hubInfluence = 1 - this.smoothstep((roadDistance - 78) / 112);
+      const clearance = 12 + hubInfluence * 49;
+      const side = adjusted < 0 ? -1 : 1;
+      adjusted = side * Math.max(Math.abs(adjusted), clearance);
+    }
     if (region.type === 'coast' && region.blend > 0.15 && Math.sign(lateral) === region.waterSide) {
       adjusted = -region.waterSide * Math.max(10, Math.abs(lateral));
     }
@@ -327,26 +333,43 @@ export class RoadGenerator {
   }
 
   private flattenStartArea(x: number, renderZ: number, naturalHeight: number): number {
-    const distance = this.startAreaShapeDistance(x, renderZ);
+    const distance = this.startAreaTerrainShapeDistance(x, renderZ);
     if (distance >= 10) return naturalHeight;
     const targetHeight = this.sample(0, this.featureSample).position.y - 0.02;
     const weight = distance <= 0 ? 1 : this.smoothstep(1 - distance / 10);
     return naturalHeight + (targetHeight - naturalHeight) * weight;
   }
 
-  private startAreaShapeDistance(x: number, renderZ: number): number {
+  private startAreaTerrainShapeDistance(x: number, renderZ: number): number {
     const sample = this.sample(0, this.featureSample);
     const forwardX = sample.tangent.x / Math.hypot(sample.tangent.x, sample.tangent.z);
     const forwardZ = sample.tangent.z / Math.hypot(sample.tangent.x, sample.tangent.z);
-    const centerX = sample.position.x - forwardX * 14;
-    const centerZ = sample.position.z - forwardZ * 14;
-    const dx = x - centerX;
-    const dz = renderZ - centerZ;
+    const dx = x - sample.position.x;
+    const dz = renderZ - sample.position.z;
     const localX = dx * sample.right.x + dz * sample.right.z;
     const localZ = -(dx * forwardX + dz * forwardZ);
     return Math.min(
-      this.rectangleDistance(localX, localZ - 7, 15, 21),
-      this.rectangleDistance(localX, localZ + 19, 4.6, 11)
+      this.rectangleDistance(localX, localZ - 380, 7.1, 380),
+      this.rectangleDistance(localX + 20.8, localZ + 12, 13.5, 15),
+      this.rectangleDistance(localX - 27.3, localZ + 10, 20.5, 18)
+    );
+  }
+
+  private startAreaPavedShapeDistance(x: number, renderZ: number): number {
+    const sample = this.sample(0, this.featureSample);
+    const horizontalLength = Math.hypot(sample.tangent.x, sample.tangent.z);
+    const forwardX = sample.tangent.x / horizontalLength;
+    const forwardZ = sample.tangent.z / horizontalLength;
+    const dx = x - sample.position.x;
+    const dz = renderZ - sample.position.z;
+    const localX = dx * sample.right.x + dz * sample.right.z;
+    const localZ = -(dx * forwardX + dz * forwardZ);
+    return Math.min(
+      this.rectangleDistance(localX, localZ - 380, 6.9, 380),
+      this.rectangleDistance(localX + 20.8, localZ + 12, 11.5, 12),
+      this.rectangleDistance(localX - 27.3, localZ + 10, 18, 15),
+      this.rectangleDistance(localX + 13.9, localZ + 12, 7.1, 4.2),
+      this.rectangleDistance(localX - 17.1, localZ + 10, 10.5, 4.2)
     );
   }
 

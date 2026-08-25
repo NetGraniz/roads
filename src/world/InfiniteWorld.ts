@@ -153,6 +153,7 @@ export class InfiniteWorld {
 
   updateRoadsideLighting(nightFactor: number): void {
     updateLandmarkNightMaterials(nightFactor);
+    this.startArea.updateLighting(nightFactor, this.lastRoadDistance);
     for (const chunk of this.activeChunks.values()) chunk.updateRoadsideLighting(nightFactor);
   }
 
