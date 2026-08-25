@@ -1,9 +1,11 @@
 import {
-  Euler, Group, InstancedMesh, Matrix4, Mesh, PointLight, Quaternion, Vector3
+  BufferAttribute, BufferGeometry, Color, Euler, Group, InstancedMesh, Matrix4, Mesh,
+  PointLight, Quaternion, Vector3
 } from 'three';
 import { CONFIG } from '../config/gameConfig';
 import type { RoadGenerator } from './RoadGenerator';
-import { proceduralVegetationFactory } from './ProceduralVegetationFactory';
+import { proceduralVegetationFactory, type VegetationGeometry } from './ProceduralVegetationFactory';
+import { hash01 } from './SeededRandom';
 import { materials } from './WorldMaterials';
 import { LandmarkBuildContext, type LandmarkBuildSink } from './roadside/RoadsideLandmarkBuilder';
 import {
@@ -22,6 +24,15 @@ const tempMatrix = new Matrix4();
 const up = new Vector3(0, 1, 0);
 
 interface StaticBatch { mesh: InstancedMesh; count: number }
+interface VegetationPlacement {
+  variant: VegetationGeometry;
+  x: number;
+  z: number;
+  height: number;
+  width: number;
+  yaw: number;
+  castShadow: boolean;
+}
 
 /** Small fixed renderer that reuses the streamed landmark geometry/material library. */
 class StartHubBatch implements LandmarkBuildSink {
@@ -111,10 +122,10 @@ export class StartArea {
     this.group.rotation.y = sample.heading;
     this.group.name = 'Start roadside hub';
 
-    this.buildGroundAndBackRoad();
+    this.buildGroundAndBackRoad(road);
     this.buildGasStation();
     this.buildMotel();
-    this.buildTreeLines();
+    this.buildForestFrame(road);
   }
 
   shiftOrigin(deltaZ: number): void { this.group.position.z += deltaZ; }
@@ -124,13 +135,8 @@ export class StartArea {
     for (const batch of this.batches) batch.updateLighting(localNightFactor);
   }
 
-  private buildGroundAndBackRoad(): void {
-    const ground = new Mesh(landmarkGeometries.box, materials.grass);
-    ground.name = 'Start hub terrain continuation';
-    ground.position.set(0, -0.19, 380);
-    ground.scale.set(720, 0.3, 840);
-    ground.receiveShadow = true;
-    this.group.add(ground);
+  private buildGroundAndBackRoad(road: RoadGenerator): void {
+    this.group.add(this.createBackTerrain(road));
 
     const decor = new StartHubBatch('Start hub road and props');
     const roadLength = 760;
@@ -200,29 +206,151 @@ export class StartArea {
     this.group.add(batch.group);
   }
 
-  private buildTreeLines(): void {
-    const variants = [proceduralVegetationFactory.catalog.trees[0].mid,
-      proceduralVegetationFactory.catalog.trees[4].mid];
-    const positions: [number, number, number, number][] = [];
-    for (let z = 42, index = 0; z <= 660; z += 44, index++) {
-      positions.push([-61 - (index % 3) * 5, z, 9.5 + (index % 4) * 1.1, index * 0.71]);
-      positions.push([64 + (index % 2) * 7, z + 18, 10.2 + (index % 3), index * 0.83 + 1.2]);
+  private createBackTerrain(road: RoadGenerator): Mesh {
+    const crossSegments = 56;
+    const longSegments = 64;
+    const row = crossSegments + 1;
+    const positions = new Float32Array((longSegments + 1) * row * 3);
+    const colors = new Float32Array((longSegments + 1) * row * 3);
+    const indices: number[] = [];
+    const sample = road.sample(0);
+    const forwardLength = Math.hypot(sample.tangent.x, sample.tangent.z);
+    const forwardX = sample.tangent.x / forwardLength;
+    const forwardZ = sample.tangent.z / forwardLength;
+    const tint = new Color();
+    for (let longitudinal = 0; longitudinal <= longSegments; longitudinal++) {
+      const longitudinalT = longitudinal / longSegments;
+      const z = Math.pow(longitudinalT, 1.32) * 820;
+      for (let cross = 0; cross <= crossSegments; cross++) {
+        const crossT = cross / crossSegments * 2 - 1;
+        const x = Math.sign(crossT) * Math.pow(Math.abs(crossT), 1.55) * 520;
+        const worldX = sample.position.x + sample.right.x * x - forwardX * z;
+        const worldZ = sample.position.z + sample.right.z * x - forwardZ * z;
+        const y = road.terrainHeight(worldX, worldZ) - sample.position.y - 0.035;
+        const vertex = longitudinal * row + cross;
+        positions.set([x, y, z], vertex * 3);
+        const variation = hash01(road.seed + 4_711, longitudinal, cross);
+        tint.setHSL(0.272 + variation * 0.018, 0.31 + variation * 0.04, 0.255 + variation * 0.055);
+        colors.set([tint.r, tint.g, tint.b], vertex * 3);
+      }
     }
-    for (let variantIndex = 0; variantIndex < variants.length; variantIndex++) {
-      const instances = positions.filter((_, index) => index % variants.length === variantIndex);
-      const variant = variants[variantIndex];
+    for (let longitudinal = 0; longitudinal < longSegments; longitudinal++) {
+      for (let cross = 0; cross < crossSegments; cross++) {
+        const a = longitudinal * row + cross;
+        const b = a + 1;
+        const c = a + row;
+        const d = c + 1;
+        indices.push(a, b, c, c, b, d);
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    geometry.name = 'Start hub procedural back terrain';
+    const terrain = new Mesh(geometry, materials.grass);
+    terrain.name = 'Start hub procedural terrain continuation';
+    terrain.receiveShadow = true;
+    return terrain;
+  }
+
+  private buildForestFrame(road: RoadGenerator): void {
+    const catalog = proceduralVegetationFactory.catalog;
+    const trees: VegetationPlacement[] = [];
+    const adultVariants = [0, 2, 3, 4, 8];
+    let placementIndex = 0;
+    for (let z = -42; z <= 800; z += 34) {
+      const depth = Math.max(0, z);
+      const columnCount = depth < 145 ? 2 : depth < 390 ? 3 : 4;
+      for (const side of [-1, 1] as const) {
+        for (let column = 0; column < columnCount; column++, placementIndex++) {
+          if (hash01(road.seed + 8_913, placementIndex, column) < 0.14) continue;
+          const jitter = (hash01(road.seed + 8_929, placementIndex, side) - 0.5) * 18;
+          const x = side * (58 + column * 72 + jitter);
+          const localZ = z + (hash01(road.seed + 8_941, placementIndex, column) - 0.5) * 25;
+          const distance = Math.hypot(x, localZ - 14);
+          const young = hash01(road.seed + 8_951, placementIndex, column) > 0.86;
+          const variantIndex = young
+            ? 6
+            : adultVariants[Math.floor(hash01(road.seed + 8_969, placementIndex, column) * adultVariants.length)];
+          const variant = catalog.trees[Math.min(catalog.trees.length - 1, variantIndex)];
+          const lod = distance < 95 ? 'near' : distance < 285 ? 'mid' : 'far';
+          const height = young ? 3.2 + hash01(road.seed + 8_973, placementIndex, column) * 2.8
+            : 8.7 + hash01(road.seed + 8_981, placementIndex, column) * 6.7;
+          const width = height * (0.84 + hash01(road.seed + 8_987, placementIndex, column) * 0.2);
+          trees.push({ variant: variant[lod], x, z: localZ, height, width,
+            yaw: hash01(road.seed + 8_993, placementIndex, column) * Math.PI * 2,
+            castShadow: lod === 'near' && placementIndex % 2 === 0 });
+        }
+      }
+    }
+    this.addVegetationInstances(road, trees, 'forest trees');
+
+    const shrubs: VegetationPlacement[] = [];
+    const shrubVariants = [0, 2, 5];
+    for (let index = 0; index < 58; index++) {
+      const side = hash01(road.seed + 9_101, index) < 0.5 ? -1 : 1;
+      const z = -28 + hash01(road.seed + 9_107, index) * 360;
+      const x = side * (55 + hash01(road.seed + 9_113, index) * 42);
+      const variant = catalog.shrubs[shrubVariants[Math.floor(hash01(road.seed + 9_121, index) * shrubVariants.length)]];
+      const height = 0.75 + hash01(road.seed + 9_127, index) * 1.15;
+      shrubs.push({ variant: Math.hypot(x, z) < 130 ? variant.near : variant.mid,
+        x, z, height, width: height * (1.05 + hash01(road.seed + 9_133, index) * 0.45),
+        yaw: hash01(road.seed + 9_139, index) * Math.PI * 2, castShadow: false });
+    }
+    this.addVegetationInstances(road, shrubs, 'forest shrubs');
+
+    const undergrowth: VegetationPlacement[] = [];
+    const grassVariants = [0, 3];
+    for (let index = 0; index < 72; index++) {
+      const side = hash01(road.seed + 9_211, index) < 0.5 ? -1 : 1;
+      const z = 18 + hash01(road.seed + 9_223, index) * 410;
+      const x = side * (37 + hash01(road.seed + 9_229, index) * 42);
+      const variant = catalog.grass[grassVariants[Math.floor(hash01(road.seed + 9_241, index) * grassVariants.length)]];
+      const height = 0.55 + hash01(road.seed + 9_253, index) * 0.55;
+      undergrowth.push({ variant: Math.hypot(x, z) < 105 ? variant.near : variant.mid,
+        x, z, height, width: height * (0.9 + hash01(road.seed + 9_257, index) * 0.45),
+        yaw: hash01(road.seed + 9_263, index) * Math.PI * 2, castShadow: false });
+    }
+    this.addVegetationInstances(road, undergrowth, 'forest undergrowth');
+  }
+
+  private addVegetationInstances(road: RoadGenerator, placements: VegetationPlacement[], label: string): void {
+    const grouped = new Map<string, VegetationPlacement[]>();
+    for (const placement of placements) {
+      const existing = grouped.get(placement.variant.id);
+      if (existing) existing.push(placement);
+      else grouped.set(placement.variant.id, [placement]);
+    }
+    const sample = road.sample(0);
+    const forwardLength = Math.hypot(sample.tangent.x, sample.tangent.z);
+    const forwardX = sample.tangent.x / forwardLength;
+    const forwardZ = sample.tangent.z / forwardLength;
+    const tint = new Color();
+    for (const [id, instances] of grouped) {
+      const variant = instances[0].variant;
       const mesh = new InstancedMesh(variant.geometry, variant.material, instances.length);
-      mesh.name = `Start hub tree line ${variant.id}`;
-      instances.forEach(([x, z, height, yaw], index) => {
-        tempPosition.set(x, -0.04, z);
-        tempQuaternion.setFromAxisAngle(up, yaw);
-        tempScale.set(height * 0.92, height, height * 0.92);
+      mesh.name = `Start hub ${label} ${id}`;
+      instances.forEach((instance, index) => {
+        const worldX = sample.position.x + sample.right.x * instance.x - forwardX * instance.z;
+        const worldZ = sample.position.z + sample.right.z * instance.x - forwardZ * instance.z;
+        const y = road.terrainHeight(worldX, worldZ) - sample.position.y - 0.045;
+        tempPosition.set(instance.x, y, instance.z);
+        tempQuaternion.setFromAxisAngle(up, instance.yaw);
+        tempScale.set(instance.width, instance.height, instance.width);
         tempMatrix.compose(tempPosition, tempQuaternion, tempScale);
         mesh.setMatrixAt(index, tempMatrix);
+        const brightness = 0.91 + hash01(road.seed + 9_901, index, id.length) * 0.13;
+        tint.setRGB(brightness * 0.97, brightness, brightness * 0.95);
+        mesh.setColorAt(index, tint);
       });
       mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.receiveShadow = true;
-      mesh.castShadow = false;
+      mesh.castShadow = instances[0].castShadow;
       mesh.computeBoundingBox();
       mesh.computeBoundingSphere();
       this.group.add(mesh);
