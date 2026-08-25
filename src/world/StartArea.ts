@@ -240,7 +240,7 @@ export class StartArea {
         const b = a + 1;
         const c = a + row;
         const d = c + 1;
-        indices.push(a, b, c, c, b, d);
+        indices.push(a, c, b, c, d, b);
       }
     }
     const geometry = new BufferGeometry();
@@ -248,6 +248,10 @@ export class StartArea {
     geometry.setAttribute('color', new BufferAttribute(colors, 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
+    const normals = geometry.getAttribute('normal') as BufferAttribute;
+    let averageNormalY = 0;
+    for (let index = 0; index < normals.count; index++) averageNormalY += normals.getY(index);
+    if (averageNormalY <= 0) throw new Error('Start hub terrain winding produced downward-facing normals');
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     geometry.name = 'Start hub procedural back terrain';
@@ -262,14 +266,15 @@ export class StartArea {
     const trees: VegetationPlacement[] = [];
     const adultVariants = [0, 2, 3, 4, 8];
     let placementIndex = 0;
-    for (let z = -42; z <= 800; z += 34) {
+    for (let z = -42; z <= 800; z += 30) {
       const depth = Math.max(0, z);
-      const columnCount = depth < 145 ? 2 : depth < 390 ? 3 : 4;
+      const columnCount = depth < 145 ? 3 : depth < 390 ? 4 : 5;
       for (const side of [-1, 1] as const) {
         for (let column = 0; column < columnCount; column++, placementIndex++) {
           if (hash01(road.seed + 8_913, placementIndex, column) < 0.14) continue;
-          const jitter = (hash01(road.seed + 8_929, placementIndex, side) - 0.5) * 18;
-          const x = side * (58 + column * 72 + jitter);
+          const jitter = (hash01(road.seed + 8_929, placementIndex, side) - 0.5) * 12;
+          const innerEdge = z <= 12 ? (side < 0 ? 45 : 53) : 30;
+          const x = side * (innerEdge + column * 58 + jitter);
           const localZ = z + (hash01(road.seed + 8_941, placementIndex, column) - 0.5) * 25;
           const distance = Math.hypot(x, localZ - 14);
           const young = hash01(road.seed + 8_951, placementIndex, column) > 0.86;
@@ -287,6 +292,18 @@ export class StartArea {
         }
       }
     }
+    const youngVariant = catalog.trees[6];
+    for (let index = 0; index < 44; index++) {
+      const side = hash01(road.seed + 9_001, index) < 0.5 ? -1 : 1;
+      const z = 18 + hash01(road.seed + 9_007, index) * 455;
+      const nearClosure = z > 58 && z < 112;
+      const x = side * ((nearClosure ? 23 : 16) + hash01(road.seed + 9_013, index) * 9);
+      const distance = Math.hypot(x, z - 14);
+      const height = 3.0 + hash01(road.seed + 9_017, index) * 2.7;
+      trees.push({ variant: distance < 170 ? youngVariant.near : youngVariant.mid,
+        x, z, height, width: height * (0.82 + hash01(road.seed + 9_019, index) * 0.2),
+        yaw: hash01(road.seed + 9_023, index) * Math.PI * 2, castShadow: false });
+    }
     this.addVegetationInstances(road, trees, 'forest trees');
 
     const shrubs: VegetationPlacement[] = [];
@@ -294,7 +311,9 @@ export class StartArea {
     for (let index = 0; index < 58; index++) {
       const side = hash01(road.seed + 9_101, index) < 0.5 ? -1 : 1;
       const z = -28 + hash01(road.seed + 9_107, index) * 360;
-      const x = side * (55 + hash01(road.seed + 9_113, index) * 42);
+      const nearClosure = z > 58 && z < 112;
+      const innerEdge = z < 12 ? (side < 0 ? 40 : 50) : nearClosure ? 23 : 13;
+      const x = side * (innerEdge + hash01(road.seed + 9_113, index) * (z < 12 ? 28 : 13));
       const variant = catalog.shrubs[shrubVariants[Math.floor(hash01(road.seed + 9_121, index) * shrubVariants.length)]];
       const height = 0.75 + hash01(road.seed + 9_127, index) * 1.15;
       shrubs.push({ variant: Math.hypot(x, z) < 130 ? variant.near : variant.mid,
@@ -307,8 +326,8 @@ export class StartArea {
     const grassVariants = [0, 3];
     for (let index = 0; index < 72; index++) {
       const side = hash01(road.seed + 9_211, index) < 0.5 ? -1 : 1;
-      const z = 18 + hash01(road.seed + 9_223, index) * 410;
-      const x = side * (37 + hash01(road.seed + 9_229, index) * 42);
+      const z = 10 + hash01(road.seed + 9_223, index) * 430;
+      const x = side * (12 + hash01(road.seed + 9_229, index) * 14);
       const variant = catalog.grass[grassVariants[Math.floor(hash01(road.seed + 9_241, index) * grassVariants.length)]];
       const height = 0.55 + hash01(road.seed + 9_253, index) * 0.55;
       undergrowth.push({ variant: Math.hypot(x, z) < 105 ? variant.near : variant.mid,
