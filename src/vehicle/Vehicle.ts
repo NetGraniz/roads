@@ -2,6 +2,7 @@ import { Group, MathUtils, Object3D, SpotLight, Vector3 } from 'three';
 import type { GraphicsSettings } from '../config/GraphicsSettings';
 import { CONFIG, VEHICLE_CONFIG } from '../config/gameConfig';
 import type { GroundSurface, RoadGenerator, RoadProjection, RoadSample } from '../world/RoadGenerator';
+import { StartAreaCollisionResolver } from '../world/StartAreaCollision';
 import type { VehicleControls } from './VehicleControls';
 import { VehicleModel } from './VehicleModel';
 import { Transmission } from './Transmission';
@@ -46,6 +47,7 @@ export class Vehicle implements VehicleState {
   private readonly transmission = new Transmission();
   private readonly resetSample: RoadSample;
   private readonly groundSurface: GroundSurface = { height: 0, paved: false };
+  private readonly startAreaCollision: StartAreaCollisionResolver;
   private readonly forward = new Vector3();
   private readonly right = new Vector3();
   private readonly previousPhysicsPosition = new Vector3();
@@ -83,6 +85,7 @@ export class Vehicle implements VehicleState {
     this.hoodCameraMount.add(this.hoodCameraLookTarget);
     this.projection = road.createProjection();
     this.resetSample = road.createSample();
+    this.startAreaCollision = new StartAreaCollisionResolver(road);
     this.group.add(this.visualRoot);
     this.visualRoot.add(this.vehicleModel.group, this.hoodCameraMount);
     this.createHeadlights();
@@ -176,6 +179,9 @@ export class Vehicle implements VehicleState {
     if (control.throttle < 0.02 && control.brake < 0.02 && this.velocity.lengthSq() < 0.008) this.velocity.set(0, 0, 0);
 
     this.position.addScaledVector(this.velocity, dt);
+    if (this.roadDistance < 110 && this.startAreaCollision.resolve(
+      this.previousPhysicsPosition, this.position, this.velocity, this.heading
+    )) this.yawRate *= 0.42;
     this.road.getClosestRoadSample(this.position, this.roadDistance, this.projection);
     this.roadDistance = this.projection.roadDistance;
     this.currentChunkIndex = this.projection.chunkIndex;

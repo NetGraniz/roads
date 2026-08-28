@@ -1,6 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, Color, Euler, Group, InstancedMesh, Matrix4, Mesh,
-  PointLight, Quaternion, Vector3
+  type Material, PointLight, Quaternion, Vector3
 } from 'three';
 import { CONFIG } from '../config/gameConfig';
 import type { RoadGenerator } from './RoadGenerator';
@@ -14,6 +14,7 @@ import {
 import type { RoadsideLandmarkPlacement } from './roadside/RoadsideLandmarkTypes';
 import { dinerMotelBuilder } from './roadside/landmarks/DinerMotel';
 import { gasStationBuilder } from './roadside/landmarks/GasStation';
+import { START_CLOSURE_BLOCKER_Z } from './StartAreaCollision';
 
 const BATCH_CAPACITY = 160;
 const tempPosition = new Vector3();
@@ -101,13 +102,77 @@ class StartHubBatch implements LandmarkBuildSink {
     const key = `${geometry}:${material}`;
     const existing = this.batches.get(key);
     if (existing) return existing;
-    const mesh = new InstancedMesh(landmarkGeometries[geometry], landmarkMaterials[material], BATCH_CAPACITY);
+    // Start-hub paving is part of the road surface, so it must use the exact
+    // procedural road material instead of the similarly coloured landmark one.
+    const sharedMaterial = material === 'asphalt' ? materials.road : landmarkMaterials[material];
+    const mesh = new InstancedMesh(landmarkGeometries[geometry], sharedMaterial, BATCH_CAPACITY);
     mesh.name = `StartHub ${key}`;
     mesh.count = 0;
     const batch = { mesh, count: 0 };
     this.batches.set(key, batch);
     this.group.add(mesh);
     return batch;
+  }
+}
+
+/** Applies measured category corrections without scaling the player car, doors, cones, or the whole hub. */
+class MetricStartHubSink implements LandmarkBuildSink {
+  constructor(private readonly sink: LandmarkBuildSink, private readonly structurePlanScale: number,
+    private readonly parkedCarAnchorX: number, private readonly parkedCarAnchorZ: number) {}
+
+  primitive(geometry: LandmarkGeometryKey, material: LandmarkMaterialKey,
+    x: number, y: number, z: number, sx: number, sy: number, sz: number,
+    rx = 0, ry = 0, rz = 0): void {
+    const structure = geometry === 'gable'
+      || (geometry === 'box' && sy >= 3 && sx >= 7)
+      || (material === 'roof' && sx >= 7)
+      || (material === 'cream' && sx >= 9 && sy < 0.7);
+    const canopyColumn = geometry === 'cylinder' && material === 'dark' && sy >= 3;
+    const fuelPump = geometry === 'box' && material === 'metal' && sy >= 1.4 && sy <= 1.8 && sx < 1;
+    const signBoard = geometry === 'box' && material === 'sign' && sx >= 2 && sy >= 0.8;
+    const signPost = geometry === 'cylinder' && material === 'fence' && sy >= 3 && sy <= 3.6;
+    const parkedCar = material === 'carRed' || material === 'carBlue' || material === 'carGreen';
+    const parkedCarWheel = material === 'rubber';
+
+    if (parkedCar || parkedCarWheel) {
+      const planX = parkedCar ? 1.22 : 1.1;
+      const planZ = parkedCar ? 1.09 : 1.1;
+      this.sink.primitive(geometry, material,
+        this.parkedCarAnchorX + (x - this.parkedCarAnchorX) * 1.22,
+        y * 1.1,
+        this.parkedCarAnchorZ + (z - this.parkedCarAnchorZ) * 1.09,
+        sx * planX, sy * 1.1, sz * planZ, rx, ry, rz);
+      return;
+    }
+
+    if (structure) {
+      this.sink.primitive(geometry, material, x * 1.025, y * 1.16, z * 1.025,
+        sx * this.structurePlanScale, sy * 1.16, sz * this.structurePlanScale, rx, ry, rz);
+      return;
+    }
+    if (canopyColumn) {
+      this.sink.primitive(geometry, material, x * 1.025, y * 1.18, z * 1.025,
+        sx, sy * 1.18, sz, rx, ry, rz);
+      return;
+    }
+    if (fuelPump) {
+      this.sink.primitive(geometry, material, x, y * 1.08, z, sx, sy * 1.08, sz, rx, ry, rz);
+      return;
+    }
+    if (signBoard) {
+      this.sink.primitive(geometry, material, x, y * 1.14, z,
+        sx * 1.12, sy * 1.14, sz, rx, ry, rz);
+      return;
+    }
+    if (signPost) {
+      this.sink.primitive(geometry, material, x, y * 1.14, z, sx, sy * 1.14, sz, rx, ry, rz);
+      return;
+    }
+    this.sink.primitive(geometry, material, x, y, z, sx, sy, sz, rx, ry, rz);
+  }
+
+  light(x: number, y: number, z: number, color: number, intensity = 1): void {
+    this.sink.light(x, y, z, color, intensity);
   }
 }
 
@@ -138,22 +203,31 @@ export class StartArea {
   private buildGroundAndBackRoad(road: RoadGenerator): void {
     this.group.add(this.createBackTerrain(road));
 
-    const decor = new StartHubBatch('Start hub road and props');
-    const roadLength = 760;
-    const roadCenter = 380;
+    const roadStart = -0.75;
+    const roadEnd = 760;
     const halfRoad = CONFIG.road.width * 0.5;
-    const shoulder = CONFIG.road.shoulderWidth;
-    decor.primitive('box', 'asphalt', 0, -0.015, roadCenter, CONFIG.road.width, 0.12, roadLength);
-    decor.primitive('box', 'gravel', -halfRoad - shoulder * 0.5, -0.04, roadCenter,
-      shoulder, 0.1, roadLength);
-    decor.primitive('box', 'gravel', halfRoad + shoulder * 0.5, -0.04, roadCenter,
-      shoulder, 0.1, roadLength);
-    decor.primitive('box', 'cream', -halfRoad + 0.2, 0.055, roadCenter, 0.11, 0.025, roadLength);
-    decor.primitive('box', 'cream', halfRoad - 0.2, 0.055, roadCenter, 0.11, 0.025, roadLength);
-    for (let z = 6; z < 750; z += 12) decor.primitive('box', 'cream', 0, 0.06, z, 0.16, 0.028, 3.3);
+    const gravelWidth = Math.min(1.05, CONFIG.road.shoulderWidth);
+    const fullSpan: readonly [number, number][] = [[roadStart, roadEnd]];
+    this.group.add(
+      this.createBackRibbon(road, -halfRoad, halfRoad, fullSpan, 0.04, materials.road, 'Start hub shared road asphalt'),
+      this.createBackRibbon(road, -halfRoad - gravelWidth, -halfRoad, fullSpan, 0.02,
+        materials.shoulder, 'Start hub left shoulder'),
+      this.createBackRibbon(road, halfRoad, halfRoad + gravelWidth, fullSpan, 0.02,
+        materials.shoulder, 'Start hub right shoulder'),
+      this.createBackRibbon(road, -halfRoad + 0.2, -halfRoad + 0.31, fullSpan, 0.085,
+        materials.line, 'Start hub left edge line'),
+      this.createBackRibbon(road, halfRoad - 0.31, halfRoad - 0.2, fullSpan, 0.085,
+        materials.line, 'Start hub right edge line')
+    );
+    const dashSpans: [number, number][] = [];
+    for (let z = 3; z < 758; z += 6) dashSpans.push([z - 1.6, z + 1.6]);
+    this.group.add(this.createBackRibbon(road, -0.08, 0.08, dashSpans, 0.085,
+      materials.line, 'Start hub center dashes'));
+
+    const decor = new StartHubBatch('Start hub road and props');
 
     // The old highway visibly continues behind a physical-looking closure.
-    const blockerZ = 86;
+    const blockerZ = START_CLOSURE_BLOCKER_Z;
     decor.primitive('cylinder', 'wood', 0, 1.0, blockerZ, 1.45, 18.5, 1.45, 0, 0, Math.PI / 2);
     decor.primitive('cylinder', 'wood', -4.8, 2.0, blockerZ - 0.7, 0.52, 6.4, 0.52, 0, 0, -0.84);
     decor.primitive('cylinder', 'wood', 4.1, 1.75, blockerZ + 0.9, 0.44, 5.6, 0.44, 0, 0, 0.92);
@@ -187,7 +261,8 @@ export class StartArea {
     const placement = this.createPlacement('gas_station', -1, 23, 24, 12, 2, 7_310_001);
     const batch = new StartHubBatch('Start hub gas station', 2);
     this.addLandmarkSurface(batch, placement);
-    gasStationBuilder.build(new LandmarkBuildContext(placement, 'near', 0.72, batch));
+    gasStationBuilder.build(new LandmarkBuildContext(placement, 'near', 0.72,
+      new MetricStartHubSink(batch, 1.12, 5.3, -5.7)));
     batch.finish();
     batch.group.position.set(placement.lateralOffset, -0.02, -placement.roadDistance);
     batch.group.rotation.y = Math.PI;
@@ -199,7 +274,8 @@ export class StartArea {
     const placement = this.createPlacement('diner_motel', 1, 36, 30, 10, 2, 7_310_002);
     const batch = new StartHubBatch('Start hub motel', 2);
     this.addLandmarkSurface(batch, placement);
-    dinerMotelBuilder.build(new LandmarkBuildContext(placement, 'near', 0.62, batch));
+    dinerMotelBuilder.build(new LandmarkBuildContext(placement, 'near', 0.62,
+      new MetricStartHubSink(batch, 1.08, -4.5, -3.0)));
     batch.finish();
     batch.group.position.set(placement.lateralOffset, -0.02, -placement.roadDistance);
     this.batches.push(batch);
@@ -259,6 +335,46 @@ export class StartArea {
     terrain.name = 'Start hub procedural terrain continuation';
     terrain.receiveShadow = true;
     return terrain;
+  }
+
+  private createBackRibbon(road: RoadGenerator, left: number, right: number,
+    spans: readonly (readonly [number, number])[], terrainLift: number,
+    material: Material, name: string): Mesh {
+    const positions: number[] = [];
+    const indices: number[] = [];
+    const sample = road.sample(0);
+    const forwardLength = Math.hypot(sample.tangent.x, sample.tangent.z);
+    const forwardX = sample.tangent.x / forwardLength;
+    const forwardZ = sample.tangent.z / forwardLength;
+    let vertexBase = 0;
+    for (const [start, end] of spans) {
+      const segments = Math.max(1, Math.ceil((end - start) / 7.5));
+      for (let segment = 0; segment <= segments; segment++) {
+        const z = start + (end - start) * segment / segments;
+        for (const x of [left, right]) {
+          const worldX = sample.position.x + sample.right.x * x - forwardX * z;
+          const worldZ = sample.position.z + sample.right.z * x - forwardZ * z;
+          const y = road.terrainHeight(worldX, worldZ) - sample.position.y + terrainLift;
+          positions.push(x, y, z);
+        }
+      }
+      for (let segment = 0; segment < segments; segment++) {
+        const a = vertexBase + segment * 2;
+        indices.push(a, a + 2, a + 1, a + 2, a + 3, a + 1);
+      }
+      vertexBase += (segments + 1) * 2;
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    geometry.name = `${name} geometry`;
+    const mesh = new Mesh(geometry, material);
+    mesh.name = name;
+    mesh.receiveShadow = true;
+    return mesh;
   }
 
   private buildForestFrame(road: RoadGenerator): void {
