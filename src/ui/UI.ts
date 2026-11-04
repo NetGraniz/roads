@@ -49,47 +49,47 @@ export class UI {
         <div class="canvas-host" id="canvas-host"></div>
         <div class="hud">
           <div class="drive-readout">
-            <div class="speed"><strong id="speed">0</strong><span>КМ/Ч</span><div class="gear-indicator"><small>GEAR</small><b id="gear-value">1</b><em>/6</em><i><u id="rpm-fill"></u></i></div></div>
-            <div class="odometer" aria-label="Пробег"><div><span>TRIP</span><strong id="trip-distance">0.0 km</strong></div><div><span>TOTAL</span><strong id="total-distance">0.0 km</strong></div></div>
+            <div class="speed"><strong id="speed">0</strong><span>KM/H</span><div class="gear-indicator"><small>GEAR</small><b id="gear-value">1</b><em>/6</em><i><u id="rpm-fill"></u></i></div></div>
+            <div class="odometer" aria-label="Distance driven"><div><span>TRIP</span><strong id="trip-distance">0.0 km</strong></div><div><span>TOTAL</span><strong id="total-distance">0.0 km</strong></div></div>
           </div>
           <div class="status" id="auto-status"><i></i>AUTO OFF</div>
           <div class="cruise-panel" id="cruise-panel">
-            <button class="cruise-toggle" id="cruise-toggle" aria-label="Включить круиз-контроль" aria-pressed="true"><i></i><span>CRUISE</span></button>
-            <button class="cruise-step" id="cruise-minus" aria-label="Уменьшить скорость круиза на 5 километров в час">−</button>
-            <div class="cruise-readout"><small>SET SPEED</small><strong id="cruise-target">${CONFIG.cruise.defaultKph}</strong><em>КМ/Ч</em></div>
-            <button class="cruise-step" id="cruise-plus" aria-label="Увеличить скорость круиза на 5 километров в час">+</button>
-            <input id="cruise-range" class="cruise-range" type="range" min="${CONFIG.cruise.minimumKph}" max="${CONFIG.cruise.maximumKph}" step="${CONFIG.cruise.stepKph}" value="${CONFIG.cruise.defaultKph}" aria-label="Заданная скорость круиз-контроля">
+            <button class="cruise-toggle" id="cruise-toggle" aria-label="Toggle cruise control" aria-pressed="true"><i></i><span>CRUISE</span></button>
+            <button class="cruise-step" id="cruise-minus" aria-label="Decrease cruise speed by 5 kilometres per hour">−</button>
+            <div class="cruise-readout"><small>SET SPEED</small><strong id="cruise-target">${CONFIG.cruise.defaultKph}</strong><em>KM/H</em></div>
+            <button class="cruise-step" id="cruise-plus" aria-label="Increase cruise speed by 5 kilometres per hour">+</button>
+            <input id="cruise-range" class="cruise-range" type="range" min="${CONFIG.cruise.minimumKph}" max="${CONFIG.cruise.maximumKph}" step="${CONFIG.cruise.stepKph}" value="${CONFIG.cruise.defaultKph}" aria-label="Cruise-control target speed">
             <div class="cruise-mode" id="cruise-mode">CRUISE</div>
           </div>
           <div class="top-actions">
-            <button id="camera" aria-label="Сменить камеру">КАМЕРА</button>
-            <button id="sound" aria-label="Включить или выключить игровые звуки">GAME SOUND ON</button>
-            <button id="graphics" aria-label="Настройки графики">ГРАФИКА</button>
-            <button id="reset" aria-label="Вернуть автомобиль на дорогу">RESET</button>
+            <button id="camera" aria-label="Change camera">CAMERA</button>
+            <button id="sound" aria-label="Toggle game audio">GAME SOUND ON</button>
+            <button id="graphics" aria-label="Graphics settings">GRAPHICS</button>
+            <button id="reset" aria-label="Return the car to the road">RESET</button>
           </div>
-          <aside class="control-hints" id="control-hints" aria-label="Управление"></aside>
+          <aside class="control-hints" id="control-hints" aria-label="Controls"></aside>
           <div class="touch-controls">
-            <div id="steering" class="steering" aria-label="Рулевое управление"><span>‹</span><b>РУЛЬ</b><span>›</span></div>
-            <div class="pedals"><button id="brake" class="pedal brake">ТОРМОЗ</button><button id="throttle" class="pedal gas">ГАЗ</button></div>
+            <div id="steering" class="steering" aria-label="Steering control"><span>‹</span><b>STEER</b><span>›</span></div>
+            <div class="pedals"><button id="brake" class="pedal brake">BRAKE</button><button id="throttle" class="pedal gas">GAS</button></div>
             <button id="reset-touch" class="reset-touch">RESET</button>
             <div class="mobile-action-stack">
               <div class="quick-controls">
                 <button id="auto-touch" class="auto-touch">AUTO</button>
-                <button id="camera-touch" class="camera-touch" aria-label="Сменить камеру">КАМЕРА</button>
-                <button id="sound-touch" class="sound-touch" aria-label="Включить или выключить игровые звуки">GAME SOUND ON</button>
+                <button id="camera-touch" class="camera-touch" aria-label="Change camera">CAMERA</button>
+                <button id="sound-touch" class="sound-touch" aria-label="Toggle game audio">GAME SOUND ON</button>
               </div>
-              <button id="graphics-touch" class="graphics-touch" aria-label="Настройки графики">НАСТРОЙКИ</button>
+              <button id="graphics-touch" class="graphics-touch" aria-label="Graphics settings">SETTINGS</button>
             </div>
           </div>
         </div>
-        <div class="orientation-hint" id="orientation-hint">Поверните устройство горизонтально<br><small>так дорога раскрывается шире</small></div>
+        <div class="orientation-hint" id="orientation-hint">Turn your device sideways<br><small>for a wider view of the road</small></div>
         <pre class="debug-panel" id="debug-panel"></pre>
         <div class="start-screen" id="start-screen">
           <div class="start-gradient" aria-hidden="true"></div>
           <section class="start-content" aria-label="Quiet Mile">
             <div class="eyebrow">ENDLESS PROCEDURAL DRIVE</div>
             <h1>Quiet Mile</h1>
-            <p>Дорога без финиша.<br>Езжайте в своём ритме или доверьте путь автопилоту.</p>
+            <p>A road without a finish line.<br>Drive at your own pace or let autopilot lead the way.</p>
             <div class="start-world-meta"><span>ENDLESS WORLD</span><span>PROCEDURAL</span><span>DAY / NIGHT</span></div>
             <button id="start" class="start-button"><span>START DRIVE</span><kbd id="start-input">ENTER</kbd></button>
             <div class="start-secondary-actions">
@@ -185,10 +185,10 @@ export class UI {
     if (device === this.inputDevice && family === this.gamepadFamily) return;
     this.inputDevice = device; this.gamepadFamily = family; this.root.dataset.inputDevice = device;
     this.controlsCopy.innerHTML = device === 'gamepad'
-      ? '<b>Левый стик — руль · RT газ · LT тормоз</b><span>L3 — круиз · R3 — автопилот · правый стик — камера · D-pad круиз и музыка</span>'
+      ? '<b>Left stick — steer · RT accelerate · LT brake</b><span>L3 — cruise · R3 — autopilot · right stick — camera · D-pad — cruise and music</span>'
       : device === 'touch'
-        ? '<b>Касайтесь руля слева</b><span>Газ и тормоз — справа · круиз 5–375 км/ч на панели</span>'
-        : '<b>WASD / стрелки — управление</b><span>Газ временно ускоряет круиз · тормоз отключает его · P — автопилот</span>';
+        ? '<b>Use the steering pad on the left</b><span>Gas and brake are on the right · set cruise from 5–375 km/h on the panel</span>'
+        : '<b>WASD / arrow keys — drive</b><span>Accelerate to override cruise temporarily · brake disengages it · P — autopilot</span>';
     this.renderControlHints(); this.renderStartInput();
   }
   setControlHints(enabled: boolean): void {
@@ -234,9 +234,9 @@ export class UI {
     const family = this.gamepadFamily === 'playstation' ? 'PLAYSTATION CONTROLLER' : this.gamepadFamily === 'xbox' ? 'XBOX CONTROLLER' : 'GAMEPAD';
     this.startGamepadStatus.hidden = this.inputDevice !== 'gamepad';
     this.startGamepadStatus.innerHTML = `<i></i><span>GAMEPAD CONNECTED</span><small>${family}</small>`;
-    this.controlsCopy.innerHTML = this.inputDevice === 'touch' ? '<b>TOUCH CONTROLS ENABLED</b><span>Руль слева · газ и тормоз справа</span>'
-      : this.inputDevice === 'gamepad' ? `<b>${family}</b><span>A / Cross — начать поездку</span>`
-      : '<b>KEYBOARD</b><span>Enter — начать · WASD / стрелки — управление</span>';
+    this.controlsCopy.innerHTML = this.inputDevice === 'touch' ? '<b>TOUCH CONTROLS ENABLED</b><span>Steering on the left · gas and brake on the right</span>'
+      : this.inputDevice === 'gamepad' ? `<b>${family}</b><span>A / Cross — start driving</span>`
+      : '<b>KEYBOARD</b><span>Enter — start · WASD / arrow keys — drive</span>';
     this.startControlsPanel.innerHTML = this.mappings().map(([key,label]) => `<div><kbd>${key}</kbd><span>${label}</span></div>`).join('');
   }
   private toggleStartControls(): void {
